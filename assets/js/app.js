@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bali Escape — Interactive UX & Concierge Controller
+   Bali Escape — Minimalist Interactive Controller
    ========================================================================== */
 
 (() => {
@@ -8,438 +8,237 @@
   const DATA = window.BALI_ESCAPE_DATA;
   if (!DATA) return;
 
-  // Persistent Application State
   const state = {
     lang: localStorage.getItem("be_lang") === "id" ? "id" : "en",
     currency: localStorage.getItem("be_currency") === "IDR" ? "IDR" : "USD",
-    tourCategory: "all",
-    visualTab: "photo",
-    galleryFilter: "all",
-    transferDirection: "pickup",
-    transferZone: "ubud",
+    tourCat: "all",
+    studioTab: "photo",
+    journalTab: "all",
+    transferDir: "pickup",
+    transferArea: "ubud",
     transferVehicle: "mpv",
-    selectedServices: new Set(["tours", "photo"]),
-    planItems: [], // { id, category, nameEn, nameId, detailEn, detailId, priceUsd, priceIdr }
-    activeModalTourId: null,
-    activeModalAddon: "none",
-    lightboxIndex: 0
+    selectedInquiry: null, // { labelEn, labelId, priceUsd, priceIdr }
+    checkedServices: new Set(["tours", "photo"]),
+    drawerTourId: null,
+    drawerAddon: "none",
+    lbIndex: 0
   };
 
-  // DOM Cache
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
   const els = {
     header: $("#siteHeader"),
-    scrollProgress: $("#scrollProgress"),
-    menuToggle: $("#menuToggle"),
-    mobileDrawer: $("#mobileDrawer"),
-    planCountBadge: $("#planCountBadge"),
-    floatingConcierge: $("#floatingConcierge"),
-    tourFilters: $("#tourFilters"),
-    toursGrid: $("#toursGrid"),
-    experiencesGrid: $("#experiencesGrid"),
-    studioAudiences: $("#studioAudiences"),
-    visualTabs: $("#visualTabs"),
-    visualPackagesGrid: $("#visualPackagesGrid"),
-    galleryFilters: $("#galleryFilters"),
-    galleryGrid: $("#galleryGrid"),
-    transferInclusionsList: $("#transferInclusionsList"),
-    transferDirection: $("#transferDirection"),
-    transferZoneGroup: $("#transferZoneGroup"),
-    transferZoneSelect: $("#transferZoneSelect"),
-    vehicleOptions: $("#vehicleOptions"),
-    transferResultMeta: $("#transferResultMeta"),
-    transferResultPrice: $("#transferResultPrice"),
-    reserveTransferBtn: $("#reserveTransferBtn"),
-    storiesGrid: $("#storiesGrid"),
-    serviceChips: $("#serviceChips"),
-    planItemsList: $("#planItemsList"),
-    planTotalRow: $("#planTotalRow"),
-    planTotalAmount: $("#planTotalAmount"),
-    clearPlanBtn: $("#clearPlanBtn"),
-    conciergeForm: $("#conciergeForm"),
+    menuBtn: $("#menuBtn"),
+    mobileMenu: $("#mobileMenu"),
+    tourTabs: $("#tourTabs"),
+    routeGrid: $("#routeGrid"),
+    expList: $("#expList"),
+    studioTabs: $("#studioTabs"),
+    rateSheet: $("#rateSheet"),
+    journalTabs: $("#journalTabs"),
+    journalGrid: $("#journalGrid"),
+    transferInclusions: $("#transferInclusions"),
+    transferDirTabs: $("#transferDirTabs"),
+    transferAreaBlock: $("#transferAreaBlock"),
+    transferAreaSelect: $("#transferAreaSelect"),
+    vehicleList: $("#vehicleList"),
+    transferQuoteCaption: $("#transferQuoteCaption"),
+    transferQuotePrice: $("#transferQuotePrice"),
+    bookTransferBtn: $("#bookTransferBtn"),
+    qaList: $("#qaList"),
+    selectedBanner: $("#selectedBanner"),
+    selectedBannerText: $("#selectedBannerText"),
+    clearSelectedBtn: $("#clearSelectedBtn"),
+    serviceChecks: $("#serviceChecks"),
+    inquireForm: $("#inquireForm"),
     guestName: $("#guestName"),
     guestCount: $("#guestCount"),
     travelDate: $("#travelDate"),
     hotelArea: $("#hotelArea"),
     tripNotes: $("#tripNotes"),
-    copyBriefBtn: $("#copyBriefBtn"),
-    faqList: $("#faqList"),
-    tourModal: $("#tourModal"),
-    tourModalBody: $("#tourModalBody"),
+    copyInquiryBtn: $("#copyInquiryBtn"),
+    routeDrawer: $("#routeDrawer"),
+    drawerKicker: $("#drawerKicker"),
+    drawerBody: $("#drawerBody"),
     lightbox: $("#lightbox"),
-    lightboxImg: $("#lightboxImg"),
-    lightboxTitle: $("#lightboxTitle"),
-    lightboxMeta: $("#lightboxMeta"),
-    lightboxPrev: $("#lightboxPrev"),
-    lightboxNext: $("#lightboxNext"),
+    lbImg: $("#lbImg"),
+    lbTitle: $("#lbTitle"),
+    lbMeta: $("#lbMeta"),
+    lbPrev: $("#lbPrev"),
+    lbNext: $("#lbNext"),
     toast: $("#toast")
   };
 
-  // Helpers
   const t = (path) => {
-    const parts = path.split(".");
     let cur = DATA.i18n[state.lang];
-    for (const p of parts) {
+    for (const part of path.split(".")) {
       if (cur == null) return path;
-      cur = cur[p];
+      cur = cur[part];
     }
     return cur ?? path;
   };
 
-  const loc = (obj) => {
-    if (obj == null) return "";
-    return typeof obj === "string" ? obj : obj[state.lang] ?? obj.en ?? "";
-  };
+  const loc = (v) => (v == null ? "" : typeof v === "string" ? v : v[state.lang] ?? v.en ?? "");
 
-  const formatPrice = (usd, idr) => {
+  const fmtPrice = (usd, idr) => {
     if (state.currency === "IDR") {
-      const rounded = Math.round(idr / 10000) * 10000;
-      return "Rp " + rounded.toLocaleString("id-ID");
+      const r = Math.round(idr / 10000) * 10000;
+      return "Rp " + r.toLocaleString("id-ID");
     }
     return "$" + Math.round(usd).toLocaleString("en-US");
   };
 
-  const escapeHtml = (str) =>
-    String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  const esc = (s) =>
+    String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
   let toastTimer = null;
-  const showToast = (msg) => {
+  const toast = (msg) => {
     els.toast.textContent = msg;
     els.toast.classList.add("is-show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.remove("is-show"), 2800);
+    toastTimer = setTimeout(() => els.toast.classList.remove("is-show"), 2600);
   };
 
-  const buildWaUrl = (message) => {
-    const cleanPhone = String(DATA.brand.whatsapp).replace(/\D/g, "");
-    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+  const waLink = (text) => {
+    const phone = String(DATA.brand.whatsapp).replace(/\D/g, "");
+    return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
   };
 
-  const syncBrandLinks = () => {
-    const defaultMsg = DATA.i18n[state.lang].waTemplate.greeting;
-    $$(".js-direct-wa").forEach((a) => {
-      a.href = buildWaUrl(defaultMsg);
-    });
-    $$(".js-ig-link").forEach((a) => {
-      a.href = DATA.brand.instagram;
-    });
-    $$(".js-email-link").forEach((a) => {
-      a.href = `mailto:${DATA.brand.email}`;
-      a.textContent = DATA.brand.email;
-    });
+  const syncContacts = () => {
+    const baseMsg = DATA.i18n[state.lang].wa.greeting;
+    $$(".js-wa-direct").forEach((a) => (a.href = waLink(baseMsg)));
+    $$(".js-ig-link").forEach((a) => (a.href = DATA.brand.instagram));
+    $$(".js-email-link").forEach((a) => (a.href = `mailto:${DATA.brand.email}`));
+
+    const waDisp = $("#contactWaDisplay");
+    const igDisp = $("#contactIgDisplay");
+    const emDisp = $("#contactEmailDisplay");
+    if (waDisp) waDisp.textContent = DATA.brand.whatsappDisplay;
+    if (igDisp) igDisp.textContent = DATA.brand.instagramHandle;
+    if (emDisp) emDisp.textContent = DATA.brand.email;
   };
 
-  // Plan Management
-  const isInPlan = (id) => state.planItems.some((item) => item.id === id);
-
-  const upsertPlanItem = (item) => {
-    const idx = state.planItems.findIndex((x) => x.id === item.id);
-    if (idx >= 0) {
-      state.planItems[idx] = item;
-    } else {
-      state.planItems.push(item);
-    }
-    if (item.category) state.selectedServices.add(item.category);
-    renderPlanSummary();
-    renderServiceChips();
-    renderTours();
-    renderExperiences();
-    renderVisualPackages();
-    showToast(t("toasts.added"));
-  };
-
-  const removePlanItem = (id) => {
-    state.planItems = state.planItems.filter((x) => x.id !== id);
-    renderPlanSummary();
-    renderTours();
-    renderExperiences();
-    renderVisualPackages();
-    showToast(t("toasts.removed"));
-  };
-
-  // Apply Static i18n Attributes
-  const applyStaticTranslations = () => {
+  const applyTranslations = () => {
     document.documentElement.lang = state.lang;
     $$("[data-i18n]").forEach((el) => {
-      const val = t(el.dataset.i18n);
-      if (typeof val === "string") el.textContent = val;
+      const v = t(el.dataset.i18n);
+      if (typeof v === "string") el.textContent = v;
     });
     $$("[data-i18n-placeholder]").forEach((el) => {
-      const val = t(el.dataset.i18nPlaceholder);
-      if (typeof val === "string") el.placeholder = val;
+      const v = t(el.dataset.i18nPlaceholder);
+      if (typeof v === "string") el.placeholder = v;
     });
 
-    // Update toggle buttons active state
     $$("[data-lang]").forEach((btn) => {
-      const active = btn.dataset.lang === state.lang;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", String(active));
+      const on = btn.dataset.lang === state.lang;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
     });
     $$("[data-currency]").forEach((btn) => {
-      const active = btn.dataset.currency === state.currency;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", String(active));
+      const on = btn.dataset.currency === state.currency;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
     });
 
-    // Update guest count option wording
-    const guestOpts = {
+    const opts = {
       en: [
         ["1", "1 Guest — Solo"],
-        ["2", "2 Guests — Couple / Duo"],
+        ["2", "2 Guests — Couple"],
         ["3-4", "3–4 Guests — Family / Friends"],
         ["5-7", "5–7 Guests — Small Group"],
         ["8+", "8+ Guests — Private Group"]
       ],
       id: [
-        ["1", "1 Peserta — Solo"],
-        ["2", "2 Peserta — Pasangan"],
-        ["3-4", "3–4 Peserta — Keluarga"],
-        ["5-7", "5–7 Peserta — Grup Kecil"],
-        ["8+", "8+ Peserta — Rombongan"]
+        ["1", "1 Orang — Solo"],
+        ["2", "2 Orang — Pasangan"],
+        ["3-4", "3–4 Orang — Keluarga / Teman"],
+        ["5-7", "5–7 Orang — Grup Kecil"],
+        ["8+", "8+ Orang — Rombongan"]
       ]
     };
-    const prevVal = els.guestCount.value || "2";
-    els.guestCount.innerHTML = guestOpts[state.lang]
-      .map(([v, label]) => `<option value="${v}">${escapeHtml(label)}</option>`)
-      .join("");
-    els.guestCount.value = prevVal;
+    const prev = els.guestCount.value || "2";
+    els.guestCount.innerHTML = opts[state.lang].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
+    els.guestCount.value = prev;
 
-    syncBrandLinks();
+    syncContacts();
   };
 
-  // Renderers
-  const renderTourFilters = () => {
-    els.tourFilters.innerHTML = DATA.tourCategories
-      .map((cat) => {
-        const active = cat.id === state.tourCategory;
-        return `<button type="button" role="tab" aria-selected="${active}" class="filter-pill ${active ? "is-active" : ""}" data-tour-cat="${cat.id}">${escapeHtml(loc(cat.label))}</button>`;
-      })
-      .join("");
+  // Prefill Direct Inquiry cleanly without shopping cart clutter
+  const setInquirySelection = ({ labelEn, labelId, priceUsd, priceIdr, services = [] }) => {
+    state.selectedInquiry = { labelEn, labelId, priceUsd, priceIdr };
+    services.forEach((s) => state.checkedServices.add(s));
+    renderSelectedBanner();
+    renderServiceChecks();
+    toast(t("toasts.prefilled"));
+    $("#inquire").scrollIntoView({ behavior: "smooth" });
   };
 
-  const renderTours = () => {
-    const items =
-      state.tourCategory === "all"
-        ? DATA.tours
-        : DATA.tours.filter((item) => item.category === state.tourCategory);
-
-    els.toursGrid.innerHTML = items
-      .map((tour, idx) => {
-        const inPlan = isInPlan(`tour-${tour.id}`);
-        const unitLabel = tour.unitType === "group" ? t("tours.perGroup") : t("tours.perCar");
-        const loadingAttr = idx < 3 ? 'decoding="async"' : 'loading="lazy" decoding="async"';
-        return `
-          <article class="tour-card">
-            <div class="tour-media">
-              <img src="${tour.image}" alt="${escapeHtml(loc(tour.title))}" ${loadingAttr}>
-              <div class="tour-badges">
-                <span class="badge-glass">${escapeHtml(loc(tour.duration))}</span>
-                <span class="badge-accent">${escapeHtml(t("tours.photoAddonBadge"))}</span>
-              </div>
-            </div>
-            <div class="tour-body">
-              <p class="tour-region">${escapeHtml(loc(tour.region))}</p>
-              <h3 class="tour-title">${escapeHtml(loc(tour.title))}</h3>
-              <p class="tour-desc">${escapeHtml(loc(tour.desc))}</p>
-              <div class="tour-highlights">
-                ${loc(tour.highlights).map((h) => `<span>${escapeHtml(h)}</span>`).join("")}
-              </div>
-              <div class="tour-footer">
-                <div class="price-block">
-                  <span class="price-label">${escapeHtml(t("tours.from"))}</span>
-                  <span class="price-value">${formatPrice(tour.priceUsd, tour.priceIdr)} <span class="price-unit">${escapeHtml(unitLabel)}</span></span>
-                </div>
-                <button type="button" class="btn ${inPlan ? "btn-primary" : "btn-outline"} btn-sm" data-open-tour="${tour.id}">
-                  ${escapeHtml(inPlan ? t("tours.addedBtn") : t("tours.viewBtn"))}
-                </button>
-              </div>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
-  };
-
-  const renderExperiences = () => {
-    els.experiencesGrid.innerHTML = DATA.experiences
-      .map((exp) => {
-        const planId = `exp-${exp.id}`;
-        const inPlan = isInPlan(planId);
-        return `
-          <article class="exp-card">
-            <div class="exp-media">
-              <img src="${exp.image}" alt="${escapeHtml(loc(exp.title))}" loading="lazy">
-            </div>
-            <div class="exp-body">
-              <div class="exp-meta">
-                <span>${escapeHtml(loc(exp.tag))}</span>
-                <span>${escapeHtml(loc(exp.duration))}</span>
-              </div>
-              <h3 class="exp-title">${escapeHtml(loc(exp.title))}</h3>
-              <p class="exp-desc">${escapeHtml(loc(exp.desc))}</p>
-              <div class="exp-footer">
-                <div class="price-block">
-                  <span class="price-label">${escapeHtml(t("tours.from"))}</span>
-                  <span class="price-value">${formatPrice(exp.priceUsd, exp.priceIdr)}</span>
-                </div>
-                <button type="button" class="btn ${inPlan ? "btn-primary" : "btn-outline"} btn-sm" data-toggle-exp="${exp.id}">
-                  ${escapeHtml(inPlan ? t("experiences.addedBtn") : t("experiences.addBtn"))}
-                </button>
-              </div>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
-  };
-
-  const renderStudioAudiences = () => {
-    const tags = DATA.i18n[state.lang].visuals.audiences;
-    els.studioAudiences.innerHTML = tags
-      .map((label) => `<span class="audience-tag">${escapeHtml(label)}</span>`)
-      .join("");
-  };
-
-  const renderVisualTabs = () => {
-    els.visualTabs.innerHTML = DATA.visualTabs
-      .map((tab) => {
-        const active = tab.id === state.visualTab;
-        return `<button type="button" role="tab" aria-selected="${active}" class="studio-tab ${active ? "is-active" : ""}" data-visual-tab="${tab.id}">${escapeHtml(loc(tab.label))}</button>`;
-      })
-      .join("");
-  };
-
-  const renderVisualPackages = () => {
-    const list = DATA.visualPackages[state.visualTab] || [];
-    els.visualPackagesGrid.innerHTML = list
-      .map((pkg) => {
-        const planId = `visual-${pkg.id}`;
-        const inPlan = isInPlan(planId);
-        const badgeText = pkg.badge === "popular" ? t("visuals.popular") : pkg.badge === "signature" ? t("visuals.signature") : "";
-        const btnClass = pkg.featured ? "btn-gold" : inPlan ? "btn-gold" : "btn-outline-light";
-        return `
-          <article class="pkg-card ${pkg.featured ? "is-featured" : ""}">
-            <div class="pkg-top">
-              <span class="pkg-duration">${escapeHtml(loc(pkg.duration))}</span>
-              ${badgeText ? `<span class="pkg-pill">${escapeHtml(badgeText)}</span>` : ""}
-            </div>
-            <h3 class="pkg-name">${escapeHtml(loc(pkg.name))}</h3>
-            <p class="pkg-desc">${escapeHtml(loc(pkg.desc))}</p>
-            <div class="pkg-price">${formatPrice(pkg.priceUsd, pkg.priceIdr)}<span>${escapeHtml(loc(pkg.unit))}</span></div>
-            <ul class="pkg-list">
-              ${loc(pkg.features).map((f) => `<li>${escapeHtml(f)}</li>`).join("")}
-            </ul>
-            <button type="button" class="btn ${btnClass} btn-full" data-toggle-visual="${pkg.id}">
-              ${escapeHtml(inPlan ? t("visuals.selectedBtn") : t("visuals.selectBtn"))}
-            </button>
-          </article>
-        `;
-      })
-      .join("");
-  };
-
-  const getFilteredGallery = () =>
-    state.galleryFilter === "all"
-      ? DATA.gallery
-      : DATA.gallery.filter((item) => item.category === state.galleryFilter);
-
-  const renderGalleryFilters = () => {
-    els.galleryFilters.innerHTML = DATA.galleryFilters
-      .map((f) => {
-        const active = f.id === state.galleryFilter;
-        return `<button type="button" role="tab" aria-selected="${active}" class="gallery-filter ${active ? "is-active" : ""}" data-gallery-cat="${f.id}">${escapeHtml(loc(f.label))}</button>`;
-      })
-      .join("");
-  };
-
-  const renderGallery = () => {
-    const items = getFilteredGallery();
-    const useEditorialLayout = state.galleryFilter === "all";
-    els.galleryGrid.innerHTML = items
-      .map((item, idx) => {
-        const layoutClass = useEditorialLayout && item.layout ? `gallery-item--${item.layout}` : "";
-        return `
-          <button type="button" class="gallery-item ${layoutClass}" data-open-lightbox="${idx}" aria-label="${escapeHtml(loc(item.title))}">
-            <img src="${item.src}" alt="${escapeHtml(loc(item.title))}" loading="lazy">
-            <span class="gallery-overlay">
-              <strong>${escapeHtml(loc(item.title))}</strong>
-              <span>${escapeHtml(loc(item.meta))}</span>
-            </span>
-          </button>
-        `;
-      })
-      .join("");
-  };
-
-  const getTransferQuote = () => {
-    const zone = DATA.transfers.zones.find((z) => z.id === state.transferZone) || DATA.transfers.zones[0];
-    const vehicle = DATA.transfers.vehicles.find((v) => v.id === state.transferVehicle) || DATA.transfers.vehicles[0];
-
-    if (state.transferDirection === "charter") {
-      return {
-        usd: vehicle.charterUsd,
-        idr: vehicle.charterIdr,
-        meta: t("transfers.charterMeta"),
-        zone,
-        vehicle
-      };
+  const renderSelectedBanner = () => {
+    if (!state.selectedInquiry) {
+      els.selectedBanner.hidden = true;
+      return;
     }
-
-    return {
-      usd: Math.round(zone.mpvUsd * vehicle.multiplier),
-      idr: Math.round((zone.mpvIdr * vehicle.multiplier) / 10000) * 10000,
-      meta: t("transfers.oneWayMeta"),
-      zone,
-      vehicle
-    };
+    const { labelEn, labelId, priceUsd, priceIdr } = state.selectedInquiry;
+    const label = state.lang === "id" ? labelId : labelEn;
+    els.selectedBannerText.textContent = `${label} — ${fmtPrice(priceUsd, priceIdr)}`;
+    els.selectedBanner.hidden = false;
   };
 
-  const renderTransfers = () => {
-    const inc = DATA.i18n[state.lang].transfers.inclusions;
-    els.transferInclusionsList.innerHTML = inc.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
-
-    els.transferDirection.innerHTML = DATA.transfers.directions
-      .map((d) => {
-        const active = d.id === state.transferDirection;
-        return `<button type="button" class="seg-btn ${active ? "is-active" : ""}" data-transfer-dir="${d.id}">${escapeHtml(loc(d.label))}</button>`;
+  // 1. Tours
+  const renderTourTabs = () => {
+    els.tourTabs.innerHTML = DATA.tourCategories
+      .map((c) => {
+        const on = c.id === state.tourCat;
+        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-tour-cat="${c.id}">${esc(loc(c.label))}</button>`;
       })
       .join("");
+  };
 
-    els.transferZoneGroup.hidden = state.transferDirection === "charter";
-    els.transferZoneSelect.innerHTML = DATA.transfers.zones
-      .map((z) => `<option value="${z.id}">${escapeHtml(loc(z.name))}</option>`)
-      .join("");
-    els.transferZoneSelect.value = state.transferZone;
-
-    els.vehicleOptions.innerHTML = DATA.transfers.vehicles
-      .map((v) => {
-        const active = v.id === state.transferVehicle;
+  const renderRoutes = () => {
+    const list = state.tourCat === "all" ? DATA.tours : DATA.tours.filter((x) => x.category === state.tourCat);
+    els.routeGrid.innerHTML = list
+      .map((tour, idx) => {
+        const unit = tour.unitType === "two" ? t("tours.perTwo") : t("tours.perCar");
+        const loading = idx < 2 ? 'decoding="async"' : 'loading="lazy" decoding="async"';
         return `
-          <button type="button" class="vehicle-card ${active ? "is-active" : ""}" data-transfer-vehicle="${v.id}">
-            <strong>${escapeHtml(loc(v.name))}</strong>
-            <span>${escapeHtml(loc(v.detail))}</span>
-          </button>
+          <article class="route-item">
+            <a href="#tours" class="route-photo" data-open-drawer="${tour.id}" aria-label="${esc(loc(tour.title))}">
+              <img src="${tour.image}" alt="${esc(loc(tour.title))}" ${loading}>
+            </a>
+            <div class="route-meta">
+              <span>${esc(loc(tour.region))} · ${esc(loc(tour.duration))}</span>
+              <span class="route-price">${esc(t("tours.from"))} ${fmtPrice(tour.priceUsd, tour.priceIdr)} ${esc(unit)}</span>
+            </div>
+            <h3 class="route-title">${esc(loc(tour.title))}</h3>
+            <p class="route-desc">${esc(loc(tour.desc))}</p>
+            <div class="route-foot">
+              <button type="button" class="link-arrow" data-open-drawer="${tour.id}">${esc(t("tours.viewBtn"))}</button>
+              <span class="route-visual-note">${esc(t("tours.visualReady"))}</span>
+            </div>
+          </article>
         `;
       })
       .join("");
-
-    const quote = getTransferQuote();
-    els.transferResultMeta.textContent = quote.meta;
-    els.transferResultPrice.textContent = formatPrice(quote.usd, quote.idr);
   };
 
-  const renderStories = () => {
-    els.storiesGrid.innerHTML = DATA.stories
+  // 2. Experiences
+  const renderExperiences = () => {
+    els.expList.innerHTML = DATA.experiences
       .map(
-        (s) => `
-        <article class="story-card reveal is-revealed">
-          <div class="story-stars" aria-label="5 out of 5 stars">★★★★★</div>
-          <p class="story-quote">&ldquo;${escapeHtml(loc(s.quote))}&rdquo;</p>
-          <div class="story-author">
-            <strong>${escapeHtml(s.author)}</strong>
-            <span>${escapeHtml(loc(s.meta))}</span>
+        (exp, i) => `
+        <article class="exp-row ${i % 2 === 1 ? "exp-row--flip" : ""}">
+          <div class="exp-photo">
+            <img src="${exp.image}" alt="${esc(loc(exp.title))}" loading="lazy" decoding="async">
+          </div>
+          <div class="exp-copy">
+            <p class="exp-meta">${esc(loc(exp.meta))}</p>
+            <h3 class="exp-title">${esc(loc(exp.title))}</h3>
+            <p class="exp-desc">${esc(loc(exp.desc))}</p>
+            <div class="exp-bottom">
+              <span class="exp-price">${esc(t("tours.from"))} ${fmtPrice(exp.priceUsd, exp.priceIdr)}</span>
+              <button type="button" class="link-arrow" data-inquire-exp="${exp.id}">${esc(t("experiences.inquireBtn"))}</button>
+            </div>
           </div>
         </article>
       `
@@ -447,66 +246,136 @@
       .join("");
   };
 
-  const renderServiceChips = () => {
-    els.serviceChips.innerHTML = DATA.serviceChips
-      .map((chip) => {
-        const selected = state.selectedServices.has(chip.id);
-        return `<button type="button" class="service-chip ${selected ? "is-selected" : ""}" data-service-chip="${chip.id}" aria-pressed="${selected}">${escapeHtml(loc(chip.label))}</button>`;
+  // 3. Studio Rate Sheet & Visual Journal
+  const renderStudioTabs = () => {
+    els.studioTabs.innerHTML = DATA.studioTabs
+      .map((tab) => {
+        const on = tab.id === state.studioTab;
+        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-studio-tab="${tab.id}">${esc(loc(tab.label))}</button>`;
       })
       .join("");
   };
 
-  const renderPlanSummary = () => {
-    const count = state.planItems.length;
-    els.planCountBadge.hidden = count === 0;
-    els.planCountBadge.textContent = String(count);
-    els.clearPlanBtn.hidden = count === 0;
-    els.planTotalRow.hidden = count === 0;
-
-    if (count === 0) {
-      els.planItemsList.innerHTML = `<p class="plan-empty">${escapeHtml(t("concierge.emptyPlan"))}</p>`;
-      return;
-    }
-
-    let totalUsd = 0;
-    let totalIdr = 0;
-
-    els.planItemsList.innerHTML = state.planItems
-      .map((item) => {
-        totalUsd += item.priceUsd;
-        totalIdr += item.priceIdr;
-        const name = state.lang === "id" ? item.nameId : item.nameEn;
-        const detail = state.lang === "id" ? item.detailId : item.detailEn;
-        return `
-          <div class="plan-item">
-            <div class="plan-item-info">
-              <strong>${escapeHtml(name)}</strong>
-              ${detail ? `<span>${escapeHtml(detail)}</span>` : ""}
-            </div>
-            <div class="plan-item-right">
-              <span class="plan-item-price">${formatPrice(item.priceUsd, item.priceIdr)}</span>
-              <button type="button" class="plan-remove" data-remove-plan="${escapeHtml(item.id)}" aria-label="Remove item">&times;</button>
-            </div>
+  const renderRateSheet = () => {
+    const rows = DATA.studioRates[state.studioTab] || [];
+    els.rateSheet.innerHTML = rows
+      .map(
+        (row) => `
+        <article class="rate-row">
+          <div>
+            <p class="rate-duration">${esc(loc(row.duration))}</p>
+            <h3 class="rate-name">${esc(loc(row.name))}</h3>
+            <p class="rate-desc">${esc(loc(row.desc))}</p>
           </div>
+          <ul class="rate-specs">
+            ${loc(row.specs).map((s) => `<li>${esc(s)}</li>`).join("")}
+          </ul>
+          <div class="rate-action">
+            <span class="rate-price">${fmtPrice(row.priceUsd, row.priceIdr)}</span>
+            <span class="rate-unit">${esc(loc(row.unit))}</span>
+            <button type="button" class="link-arrow link-arrow--light" data-inquire-rate="${row.id}">${esc(t("studio.inquireBtn"))}</button>
+          </div>
+        </article>
+      `
+      )
+      .join("");
+  };
+
+  const getFilteredJournal = () =>
+    state.journalTab === "all" ? DATA.journal : DATA.journal.filter((x) => x.category === state.journalTab);
+
+  const renderJournalTabs = () => {
+    els.journalTabs.innerHTML = DATA.journalTabs
+      .map((tab) => {
+        const on = tab.id === state.journalTab;
+        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-journal-tab="${tab.id}">${esc(loc(tab.label))}</button>`;
+      })
+      .join("");
+  };
+
+  const renderJournal = () => {
+    const items = getFilteredJournal();
+    const useWide = state.journalTab === "all";
+    els.journalGrid.innerHTML = items
+      .map(
+        (item, idx) => `
+        <button type="button" class="journal-card ${useWide && item.wide ? "journal-card--wide" : ""}" data-open-lb="${idx}">
+          <span class="journal-frame">
+            <img src="${item.src}" alt="${esc(loc(item.title))}" loading="lazy" decoding="async">
+          </span>
+          <span class="journal-cap">
+            <strong>${esc(loc(item.title))}</strong>
+            <span>${esc(loc(item.meta))}</span>
+          </span>
+        </button>
+      `
+      )
+      .join("");
+  };
+
+  // 4. Transfers
+  const computeTransfer = () => {
+    const area = DATA.transfers.areas.find((a) => a.id === state.transferArea) || DATA.transfers.areas[0];
+    const veh = DATA.transfers.vehicles.find((v) => v.id === state.transferVehicle) || DATA.transfers.vehicles[0];
+    if (state.transferDir === "charter") {
+      return { usd: veh.charterUsd, idr: veh.charterIdr, caption: t("transfers.charterCaption"), area, veh };
+    }
+    return {
+      usd: Math.round(area.usd * veh.mult),
+      idr: Math.round((area.idr * veh.mult) / 10000) * 10000,
+      caption: t("transfers.oneWayCaption"),
+      area,
+      veh
+    };
+  };
+
+  const renderTransfers = () => {
+    const inc = DATA.i18n[state.lang].transfers.inclusions;
+    els.transferInclusions.innerHTML = inc.map((line) => `<li>${esc(line)}</li>`).join("");
+
+    els.transferDirTabs.innerHTML = DATA.transfers.directions
+      .map((d) => {
+        const on = d.id === state.transferDir;
+        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-transfer-dir="${d.id}">${esc(loc(d.label))}</button>`;
+      })
+      .join("");
+
+    els.transferAreaBlock.hidden = state.transferDir === "charter";
+    els.transferAreaSelect.innerHTML = DATA.transfers.areas
+      .map((a) => `<option value="${a.id}">${esc(loc(a.name))}</option>`)
+      .join("");
+    els.transferAreaSelect.value = state.transferArea;
+
+    els.vehicleList.innerHTML = DATA.transfers.vehicles
+      .map((v) => {
+        const on = v.id === state.transferVehicle;
+        return `
+          <button type="button" class="vehicle-opt ${on ? "is-active" : ""}" data-vehicle="${v.id}">
+            <strong>${esc(loc(v.name))}</strong>
+            <span>${esc(loc(v.detail))}</span>
+          </button>
         `;
       })
       .join("");
 
-    els.planTotalAmount.textContent = formatPrice(totalUsd, totalIdr);
+    const q = computeTransfer();
+    els.transferQuoteCaption.textContent = q.caption;
+    els.transferQuotePrice.textContent = fmtPrice(q.usd, q.idr);
   };
 
-  const renderFaq = () => {
-    els.faqList.innerHTML = DATA.faqs
+  // 5. Q&A
+  const renderQA = () => {
+    els.qaList.innerHTML = DATA.qa
       .map(
         (item, i) => `
-        <div class="faq-item ${i === 0 ? "is-open" : ""}">
-          <button type="button" class="faq-trigger" aria-expanded="${i === 0}" data-faq-toggle>
-            <span>${escapeHtml(loc(item.q))}</span>
-            <span class="faq-icon" aria-hidden="true">+</span>
+        <div class="qa-item ${i === 0 ? "is-open" : ""}">
+          <button type="button" class="qa-btn" aria-expanded="${i === 0}" data-qa-toggle>
+            <span>${esc(loc(item.q))}</span>
+            <span class="qa-sign" aria-hidden="true">+</span>
           </button>
-          <div class="faq-panel">
-            <div class="faq-panel-inner">
-              <p>${escapeHtml(loc(item.a))}</p>
+          <div class="qa-body">
+            <div class="qa-body-in">
+              <p>${esc(loc(item.a))}</p>
             </div>
           </div>
         </div>
@@ -515,213 +384,194 @@
       .join("");
   };
 
-  // Tour Modal
-  const renderTourModal = () => {
-    const tour = DATA.tours.find((x) => x.id === state.activeModalTourId);
+  // 6. Service Checkboxes
+  const renderServiceChecks = () => {
+    els.serviceChecks.innerHTML = DATA.services
+      .map((s) => {
+        const checked = state.checkedServices.has(s.id);
+        return `
+          <label class="check-item">
+            <input type="checkbox" value="${s.id}" ${checked ? "checked" : ""} data-service-check>
+            <span>${esc(loc(s.label))}</span>
+          </label>
+        `;
+      })
+      .join("");
+  };
+
+  // Route Drawer
+  const renderDrawer = () => {
+    const tour = DATA.tours.find((x) => x.id === state.drawerTourId);
     if (!tour) return;
 
-    const hasPhotoAddon = tour.photoAddonUsd > 0;
-    const addonUsd =
-      state.activeModalAddon === "photo"
-        ? tour.photoAddonUsd
-        : state.activeModalAddon === "both"
-        ? tour.bothAddonUsd
-        : 0;
-    const addonIdr =
-      state.activeModalAddon === "photo"
-        ? tour.photoAddonIdr
-        : state.activeModalAddon === "both"
-        ? tour.bothAddonIdr
-        : 0;
+    const addUsd = state.drawerAddon === "photo" ? tour.photoUsd : state.drawerAddon === "both" ? tour.bothUsd : 0;
+    const addIdr = state.drawerAddon === "photo" ? tour.photoIdr : state.drawerAddon === "both" ? tour.bothIdr : 0;
+    const totalUsd = tour.priceUsd + addUsd;
+    const totalIdr = tour.priceIdr + addIdr;
 
-    const finalUsd = tour.priceUsd + addonUsd;
-    const finalIdr = tour.priceIdr + addonIdr;
+    els.drawerKicker.textContent = `${loc(tour.region)} · ${loc(tour.duration)}`;
+    els.drawerBody.innerHTML = `
+      <div class="drawer-photo">
+        <img src="${tour.image}" alt="${esc(loc(tour.title))}">
+      </div>
+      <div>
+        <h2 class="drawer-title" id="drawerTitle">${esc(loc(tour.title))}</h2>
+        <p class="body-muted" style="margin-top:10px">${esc(loc(tour.desc))}</p>
+      </div>
 
-    els.tourModalBody.innerHTML = `
-      <div class="modal-hero">
-        <img src="${tour.image}" alt="${escapeHtml(loc(tour.title))}">
-        <div class="modal-hero-overlay">
-          <p class="eyebrow eyebrow--gold">${escapeHtml(loc(tour.region))} • ${escapeHtml(loc(tour.duration))}</p>
-          <h2 id="modalTourTitle">${escapeHtml(loc(tour.title))}</h2>
+      <div>
+        <h3 class="mini-head">${esc(t("drawer.flowTitle"))}</h3>
+        <div class="timeline">
+          ${loc(tour.itinerary)
+            .map(
+              (s) => `
+            <div class="timeline-row">
+              <span class="timeline-time">${esc(s.time)}</span>
+              <span class="timeline-text">${esc(s.text)}</span>
+            </div>
+          `
+            )
+            .join("")}
         </div>
       </div>
 
-      <div class="modal-content">
-        <p class="tour-desc" style="margin:0">${escapeHtml(loc(tour.desc))}</p>
+      <div>
+        <h3 class="mini-head">${esc(t("drawer.includedTitle"))}</h3>
+        <ul class="plain-list">
+          ${loc(tour.included).map((inc) => `<li>${esc(inc)}</li>`).join("")}
+        </ul>
+      </div>
 
-        <div>
-          <h4 class="field-label">${escapeHtml(t("modal.itineraryTitle"))}</h4>
-          <div class="itinerary-list">
-            ${loc(tour.itinerary)
-              .map(
-                (step) => `
-              <div class="itinerary-step">
-                <div class="itinerary-time">${escapeHtml(step.time)}</div>
-                <p>${escapeHtml(step.text)}</p>
-              </div>
-            `
-              )
-              .join("")}
-          </div>
-        </div>
-
-        <div>
-          <h4 class="field-label">${escapeHtml(t("modal.includedTitle"))}</h4>
-          <ul class="check-list">
-            ${loc(tour.included).map((inc) => `<li>${escapeHtml(inc)}</li>`).join("")}
-          </ul>
-        </div>
-
-        <div class="modal-addon-box">
-          <h4>${escapeHtml(t("modal.addonTitle"))}</h4>
-          <div class="addon-options">
-            <button type="button" class="addon-opt ${state.activeModalAddon === "none" ? "is-active" : ""}" data-modal-addon="none">
-              <strong>${escapeHtml(t("modal.addonNone"))}</strong>
-              <span>${escapeHtml(t("modal.addonNoneSub"))}</span>
-            </button>
-            ${
-              hasPhotoAddon
-                ? `<button type="button" class="addon-opt ${state.activeModalAddon === "photo" ? "is-active" : ""}" data-modal-addon="photo">
-                    <strong>${escapeHtml(t("modal.addonPhoto"))}</strong>
-                    <span>+${formatPrice(tour.photoAddonUsd, tour.photoAddonIdr)}</span>
-                  </button>`
-                : ""
-            }
-            <button type="button" class="addon-opt ${state.activeModalAddon === "both" ? "is-active" : ""}" data-modal-addon="both">
-              <strong>${escapeHtml(t("modal.addonBoth"))}</strong>
-              <span>+${formatPrice(tour.bothAddonUsd, tour.bothAddonIdr)}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="modal-cta-bar">
-          <div class="price-block">
-            <span class="price-label">${escapeHtml(t("modal.estLabel"))}</span>
-            <span class="result-price">${formatPrice(finalUsd, finalIdr)}</span>
-          </div>
-          <button type="button" class="btn btn-primary btn-lg" id="confirmTourPlanBtn">
-            ${escapeHtml(t("modal.addToPlan"))}
+      <div>
+        <h3 class="mini-head">${esc(t("drawer.visualTitle"))}</h3>
+        <div class="drawer-addon-list">
+          <button type="button" class="drawer-addon-btn ${state.drawerAddon === "none" ? "is-active" : ""}" data-drawer-addon="none">
+            <strong>${esc(t("drawer.optNone"))}</strong>
+            <span>${esc(t("drawer.optNoneSub"))}</span>
+          </button>
+          ${
+            tour.photoUsd > 0
+              ? `<button type="button" class="drawer-addon-btn ${state.drawerAddon === "photo" ? "is-active" : ""}" data-drawer-addon="photo">
+                  <strong>${esc(t("drawer.optPhoto"))}</strong>
+                  <span>+${fmtPrice(tour.photoUsd, tour.photoIdr)} · ${esc(t("drawer.optPhotoSub"))}</span>
+                </button>`
+              : ""
+          }
+          <button type="button" class="drawer-addon-btn ${state.drawerAddon === "both" ? "is-active" : ""}" data-drawer-addon="both">
+            <strong>${esc(t("drawer.optBoth"))}</strong>
+            <span>+${fmtPrice(tour.bothUsd, tour.bothIdr)} · ${esc(t("drawer.optBothSub"))}</span>
           </button>
         </div>
+      </div>
+
+      <div class="drawer-foot">
+        <div>
+          <span class="quote-caption">${esc(t("drawer.estLabel"))}</span>
+          <div class="quote-figure">${fmtPrice(totalUsd, totalIdr)}</div>
+        </div>
+        <button type="button" class="btn btn-solid" id="drawerInquireBtn">${esc(t("drawer.inquireBtn"))}</button>
       </div>
     `;
   };
 
-  const openTourModal = (tourId) => {
-    state.activeModalTourId = tourId;
-    state.activeModalAddon = "none";
-    renderTourModal();
-    els.tourModal.classList.add("is-open");
-    els.tourModal.setAttribute("aria-hidden", "false");
-    document.body.classList.add("no-scroll");
+  const openDrawer = (tourId) => {
+    state.drawerTourId = tourId;
+    state.drawerAddon = "none";
+    renderDrawer();
+    els.routeDrawer.classList.add("is-open");
+    els.routeDrawer.setAttribute("aria-hidden", "false");
+    document.body.classList.add("is-locked");
   };
 
-  const closeTourModal = () => {
-    els.tourModal.classList.remove("is-open");
-    els.tourModal.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("no-scroll");
+  const closeDrawer = () => {
+    els.routeDrawer.classList.remove("is-open");
+    els.routeDrawer.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("is-locked");
   };
 
   // Lightbox
   const updateLightbox = () => {
-    const items = getFilteredGallery();
+    const items = getFilteredJournal();
     if (!items.length) return;
-    const item = items[(state.lightboxIndex + items.length) % items.length];
-    els.lightboxImg.src = item.src;
-    els.lightboxImg.alt = loc(item.title);
-    els.lightboxTitle.textContent = loc(item.title);
-    els.lightboxMeta.textContent = loc(item.meta);
+    const item = items[(state.lbIndex + items.length) % items.length];
+    els.lbImg.src = item.src;
+    els.lbImg.alt = loc(item.title);
+    els.lbTitle.textContent = loc(item.title);
+    els.lbMeta.textContent = loc(item.meta);
   };
 
   const openLightbox = (index) => {
-    state.lightboxIndex = index;
+    state.lbIndex = index;
     updateLightbox();
     els.lightbox.classList.add("is-open");
     els.lightbox.setAttribute("aria-hidden", "false");
-    document.body.classList.add("no-scroll");
+    document.body.classList.add("is-locked");
   };
 
   const closeLightbox = () => {
     els.lightbox.classList.remove("is-open");
     els.lightbox.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("no-scroll");
+    document.body.classList.remove("is-locked");
   };
 
-  // Mobile Drawer
-  const setDrawerOpen = (open) => {
-    els.mobileDrawer.classList.toggle("is-open", open);
-    els.mobileDrawer.setAttribute("aria-hidden", String(!open));
-    els.menuToggle.setAttribute("aria-expanded", String(open));
-    document.body.classList.toggle("no-scroll", open);
+  // Mobile Menu
+  const setMenuOpen = (open) => {
+    els.mobileMenu.classList.toggle("is-open", open);
+    els.mobileMenu.setAttribute("aria-hidden", String(!open));
+    els.menuBtn.setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("is-locked", open);
   };
 
-  // Concierge Inquiry Formatting
-  const buildInquiryText = () => {
-    const tpl = DATA.i18n[state.lang].waTemplate;
+  // Format Inquiry Message
+  const composeMessage = () => {
+    const w = DATA.i18n[state.lang].wa;
     const name = els.guestName.value.trim() || "-";
     const guests = els.guestCount.options[els.guestCount.selectedIndex]?.text || els.guestCount.value;
-    const date = els.travelDate.value || tpl.tbd;
-    const area = els.hotelArea.value.trim() || tpl.tbd;
+    const date = els.travelDate.value || w.tbd;
+    const area = els.hotelArea.value.trim() || w.tbd;
     const notes = els.tripNotes.value.trim();
 
-    const interests = Array.from(state.selectedServices)
+    const interests = Array.from(state.checkedServices)
       .map((id) => {
-        const chip = DATA.serviceChips.find((c) => c.id === id);
-        return chip ? loc(chip.label) : id;
+        const s = DATA.services.find((x) => x.id === id);
+        return s ? loc(s.label) : id;
       })
       .join(", ");
 
-    const lines = [
-      tpl.greeting,
-      "",
-      `• ${tpl.name}: ${name}`,
-      `• ${tpl.travelers}: ${guests}`,
-      `• ${tpl.date}: ${date}`,
-      `• ${tpl.area}: ${area}`
-    ];
-
-    if (interests) lines.push(`• ${tpl.interests}: ${interests}`);
-
-    if (state.planItems.length > 0) {
-      lines.push("", `${tpl.selected}:`);
-      let totalUsd = 0;
-      let totalIdr = 0;
-      state.planItems.forEach((item) => {
-        totalUsd += item.priceUsd;
-        totalIdr += item.priceIdr;
-        const itemName = state.lang === "id" ? item.nameId : item.nameEn;
-        const itemDetail = state.lang === "id" ? item.detailId : item.detailEn;
-        lines.push(`  - ${itemName}${itemDetail ? ` (${itemDetail})` : ""} — ${formatPrice(item.priceUsd, item.priceIdr)}`);
-      });
-      lines.push(`${tpl.estTotal}: ${formatPrice(totalUsd, totalIdr)}`);
+    const lines = [w.greeting, ""];
+    if (state.selectedInquiry) {
+      const lbl = state.lang === "id" ? state.selectedInquiry.labelId : state.selectedInquiry.labelEn;
+      lines.push(`${w.selected}: ${lbl} (${fmtPrice(state.selectedInquiry.priceUsd, state.selectedInquiry.priceIdr)})`);
     }
-
-    if (notes) lines.push("", `${tpl.notes}: ${notes}`);
-
+    lines.push(
+      `${w.name}: ${name}`,
+      `${w.travelers}: ${guests}`,
+      `${w.date}: ${date}`,
+      `${w.area}: ${area}`
+    );
+    if (interests) lines.push(`${w.services}: ${interests}`);
+    if (notes) lines.push("", `${w.notes}: ${notes}`);
     return lines.join("\n");
   };
 
-  // Render Entire UI
   const renderAll = () => {
-    applyStaticTranslations();
-    renderTourFilters();
-    renderTours();
+    applyTranslations();
+    renderTourTabs();
+    renderRoutes();
     renderExperiences();
-    renderStudioAudiences();
-    renderVisualTabs();
-    renderVisualPackages();
-    renderGalleryFilters();
-    renderGallery();
+    renderStudioTabs();
+    renderRateSheet();
+    renderJournalTabs();
+    renderJournal();
     renderTransfers();
-    renderStories();
-    renderServiceChips();
-    renderPlanSummary();
-    renderFaq();
-    if (els.tourModal.classList.contains("is-open")) renderTourModal();
+    renderQA();
+    renderServiceChecks();
+    renderSelectedBanner();
+    if (els.routeDrawer.classList.contains("is-open")) renderDrawer();
     if (els.lightbox.classList.contains("is-open")) updateLightbox();
   };
 
-  // Global Event Delegation
+  // Delegated Events
   document.addEventListener("click", (e) => {
     const langBtn = e.target.closest("[data-lang]");
     if (langBtn) {
@@ -739,236 +589,188 @@
       return;
     }
 
-    const tourCat = e.target.closest("[data-tour-cat]");
-    if (tourCat) {
-      state.tourCategory = tourCat.dataset.tourCat;
-      renderTourFilters();
-      renderTours();
+    const jumpStudio = e.target.closest("[data-jump-studio]");
+    if (jumpStudio) {
+      state.studioTab = jumpStudio.dataset.jumpStudio;
+      renderStudioTabs();
+      renderRateSheet();
       return;
     }
 
-    const openTour = e.target.closest("[data-open-tour]");
-    if (openTour) {
-      openTourModal(openTour.dataset.openTour);
+    const tourTab = e.target.closest("[data-tour-cat]");
+    if (tourTab) {
+      state.tourCat = tourTab.dataset.tourCat;
+      renderTourTabs();
+      renderRoutes();
       return;
     }
 
-    const modalAddon = e.target.closest("[data-modal-addon]");
-    if (modalAddon) {
-      state.activeModalAddon = modalAddon.dataset.modalAddon;
-      renderTourModal();
+    const openD = e.target.closest("[data-open-drawer]");
+    if (openD) {
+      e.preventDefault();
+      openDrawer(openD.dataset.openDrawer);
       return;
     }
 
-    if (e.target.closest("#confirmTourPlanBtn")) {
-      const tour = DATA.tours.find((x) => x.id === state.activeModalTourId);
+    const dAddon = e.target.closest("[data-drawer-addon]");
+    if (dAddon) {
+      state.drawerAddon = dAddon.dataset.drawerAddon;
+      renderDrawer();
+      return;
+    }
+
+    if (e.target.closest("#drawerInquireBtn")) {
+      const tour = DATA.tours.find((x) => x.id === state.drawerTourId);
       if (tour) {
-        const addon = state.activeModalAddon;
-        const addUsd = addon === "photo" ? tour.photoAddonUsd : addon === "both" ? tour.bothAddonUsd : 0;
-        const addIdr = addon === "photo" ? tour.photoAddonIdr : addon === "both" ? tour.bothAddonIdr : 0;
-        const detailEn =
-          addon === "photo"
-            ? "+ Dedicated Photographer"
-            : addon === "both"
-            ? "+ Photographer & 4K Film"
-            : tour.duration.en;
-        const detailId =
-          addon === "photo"
-            ? "+ Fotografer Khusus"
-            : addon === "both"
-            ? "+ Fotografer & Video 4K"
-            : tour.duration.id;
-
-        if (addon === "photo" || addon === "both") state.selectedServices.add("photo");
-        if (addon === "both") state.selectedServices.add("video");
-
-        upsertPlanItem({
-          id: `tour-${tour.id}`,
-          category: "tours",
-          nameEn: tour.title.en,
-          nameId: tour.title.id,
-          detailEn,
-          detailId,
+        const a = state.drawerAddon;
+        const addUsd = a === "photo" ? tour.photoUsd : a === "both" ? tour.bothUsd : 0;
+        const addIdr = a === "photo" ? tour.photoIdr : a === "both" ? tour.bothIdr : 0;
+        const sufEn = a === "photo" ? " + Photographer" : a === "both" ? " + Photo & 4K Film" : "";
+        const sufId = a === "photo" ? " + Fotografer" : a === "both" ? " + Foto & Video 4K" : "";
+        const services = ["tours"];
+        if (a === "photo" || a === "both") services.push("photo");
+        if (a === "both") services.push("video");
+        closeDrawer();
+        setInquirySelection({
+          labelEn: `${tour.title.en}${sufEn}`,
+          labelId: `${tour.title.id}${sufId}`,
           priceUsd: tour.priceUsd + addUsd,
-          priceIdr: tour.priceIdr + addIdr
+          priceIdr: tour.priceIdr + addIdr,
+          services
         });
-        closeTourModal();
-        $("#concierge").scrollIntoView({ behavior: "smooth" });
       }
       return;
     }
 
-    const expToggle = e.target.closest("[data-toggle-exp]");
-    if (expToggle) {
-      const exp = DATA.experiences.find((x) => x.id === expToggle.dataset.toggleExp);
-      if (!exp) return;
-      const planId = `exp-${exp.id}`;
-      if (isInPlan(planId)) {
-        removePlanItem(planId);
-      } else {
-        upsertPlanItem({
-          id: planId,
-          category: "experiences",
-          nameEn: exp.title.en,
-          nameId: exp.title.id,
-          detailEn: exp.duration.en,
-          detailId: exp.duration.id,
+    const inqExp = e.target.closest("[data-inquire-exp]");
+    if (inqExp) {
+      const exp = DATA.experiences.find((x) => x.id === inqExp.dataset.inquireExp);
+      if (exp) {
+        setInquirySelection({
+          labelEn: exp.title.en,
+          labelId: exp.title.id,
           priceUsd: exp.priceUsd,
-          priceIdr: exp.priceIdr
+          priceIdr: exp.priceIdr,
+          services: ["experiences"]
         });
       }
       return;
     }
 
-    const vTab = e.target.closest("[data-visual-tab]");
-    if (vTab) {
-      state.visualTab = vTab.dataset.visualTab;
-      renderVisualTabs();
-      renderVisualPackages();
+    const sTab = e.target.closest("[data-studio-tab]");
+    if (sTab) {
+      state.studioTab = sTab.dataset.studioTab;
+      renderStudioTabs();
+      renderRateSheet();
       return;
     }
 
-    const vToggle = e.target.closest("[data-toggle-visual]");
-    if (vToggle) {
-      const allVisuals = [
-        ...DATA.visualPackages.photo,
-        ...DATA.visualPackages.video,
-        ...DATA.visualPackages.bundle
-      ];
-      const pkg = allVisuals.find((x) => x.id === vToggle.dataset.toggleVisual);
-      if (!pkg) return;
-      const planId = `visual-${pkg.id}`;
-      if (isInPlan(planId)) {
-        removePlanItem(planId);
-      } else {
-        const cat = pkg.id.startsWith("video-") ? "video" : "photo";
-        if (pkg.id.startsWith("bundle-")) state.selectedServices.add("video");
-        upsertPlanItem({
-          id: planId,
-          category: cat,
-          nameEn: pkg.name.en,
-          nameId: pkg.name.id,
-          detailEn: pkg.duration.en,
-          detailId: pkg.duration.id,
-          priceUsd: pkg.priceUsd,
-          priceIdr: pkg.priceIdr
+    const inqRate = e.target.closest("[data-inquire-rate]");
+    if (inqRate) {
+      const all = [...DATA.studioRates.photo, ...DATA.studioRates.video, ...DATA.studioRates.combined];
+      const r = all.find((x) => x.id === inqRate.dataset.inquireRate);
+      if (r) {
+        const services = r.id.startsWith("video") ? ["video"] : r.id.startsWith("combo") ? ["tours", "photo", "video"] : ["photo"];
+        setInquirySelection({
+          labelEn: `${r.name.en} (${r.duration.en})`,
+          labelId: `${r.name.id} (${r.duration.id})`,
+          priceUsd: r.priceUsd,
+          priceIdr: r.priceIdr,
+          services
         });
       }
       return;
     }
 
-    const gCat = e.target.closest("[data-gallery-cat]");
-    if (gCat) {
-      state.galleryFilter = gCat.dataset.galleryCat;
-      renderGalleryFilters();
-      renderGallery();
+    const jTab = e.target.closest("[data-journal-tab]");
+    if (jTab) {
+      state.journalTab = jTab.dataset.journalTab;
+      renderJournalTabs();
+      renderJournal();
       return;
     }
 
-    const lbOpen = e.target.closest("[data-open-lightbox]");
-    if (lbOpen) {
-      openLightbox(Number(lbOpen.dataset.openLightbox));
+    const lbBtn = e.target.closest("[data-open-lb]");
+    if (lbBtn) {
+      openLightbox(Number(lbBtn.dataset.openLb));
       return;
     }
 
     const tDir = e.target.closest("[data-transfer-dir]");
     if (tDir) {
-      state.transferDirection = tDir.dataset.transferDir;
+      state.transferDir = tDir.dataset.transferDir;
       renderTransfers();
       return;
     }
 
-    const tVeh = e.target.closest("[data-transfer-vehicle]");
-    if (tVeh) {
-      state.transferVehicle = tVeh.dataset.transferVehicle;
+    const vehBtn = e.target.closest("[data-vehicle]");
+    if (vehBtn) {
+      state.transferVehicle = vehBtn.dataset.vehicle;
       renderTransfers();
       return;
     }
 
-    const sChip = e.target.closest("[data-service-chip]");
-    if (sChip) {
-      const id = sChip.dataset.serviceChip;
-      if (state.selectedServices.has(id)) {
-        state.selectedServices.delete(id);
-      } else {
-        state.selectedServices.add(id);
-      }
-      renderServiceChips();
+    const qaBtn = e.target.closest("[data-qa-toggle]");
+    if (qaBtn) {
+      const item = qaBtn.closest(".qa-item");
+      const open = item.classList.toggle("is-open");
+      qaBtn.setAttribute("aria-expanded", String(open));
       return;
     }
 
-    const remBtn = e.target.closest("[data-remove-plan]");
-    if (remBtn) {
-      removePlanItem(remBtn.dataset.removePlan);
-      return;
-    }
-
-    const faqBtn = e.target.closest("[data-faq-toggle]");
-    if (faqBtn) {
-      const item = faqBtn.closest(".faq-item");
-      const isOpen = item.classList.toggle("is-open");
-      faqBtn.setAttribute("aria-expanded", String(isOpen));
-      return;
-    }
-
-    if (e.target.closest("[data-close-modal]")) closeTourModal();
+    if (e.target.closest("[data-close-drawer]")) closeDrawer();
     if (e.target.closest("[data-close-lightbox]")) closeLightbox();
-    if (e.target.closest("[data-close-drawer]")) setDrawerOpen(false);
+    if (e.target.closest("[data-close-menu]")) setMenuOpen(false);
   });
 
-  // Specific Listeners
-  els.menuToggle.addEventListener("click", () => {
-    const isOpen = els.mobileDrawer.classList.contains("is-open");
-    setDrawerOpen(!isOpen);
+  document.addEventListener("change", (e) => {
+    if (e.target.matches("[data-service-check]")) {
+      const v = e.target.value;
+      if (e.target.checked) state.checkedServices.add(v);
+      else state.checkedServices.delete(v);
+    }
   });
 
-  els.transferZoneSelect.addEventListener("change", (e) => {
-    state.transferZone = e.target.value;
+  els.menuBtn.addEventListener("click", () => setMenuOpen(!els.mobileMenu.classList.contains("is-open")));
+
+  els.transferAreaSelect.addEventListener("change", (e) => {
+    state.transferArea = e.target.value;
     renderTransfers();
   });
 
-  els.reserveTransferBtn.addEventListener("click", () => {
-    const q = getTransferQuote();
-    const dirObj = DATA.transfers.directions.find((d) => d.id === state.transferDirection);
-    const isCharter = state.transferDirection === "charter";
-    upsertPlanItem({
-      id: "transfer-selected",
-      category: "transfers",
-      nameEn: isCharter ? `10h Private Car (${q.vehicle.name.en})` : `${dirObj.label.en} • ${q.vehicle.name.en}`,
-      nameId: isCharter ? `Sewa Mobil 10 Jam (${q.vehicle.name.id})` : `${dirObj.label.id} • ${q.vehicle.name.id}`,
-      detailEn: isCharter ? "Driver & fuel included" : q.zone.name.en,
-      detailId: isCharter ? "Termasuk driver & BBM" : q.zone.name.id,
+  els.bookTransferBtn.addEventListener("click", () => {
+    const q = computeTransfer();
+    const dir = DATA.transfers.directions.find((d) => d.id === state.transferDir);
+    const isCharter = state.transferDir === "charter";
+    setInquirySelection({
+      labelEn: isCharter ? `10h Private Car (${q.veh.name.en})` : `${dir.label.en} · ${q.area.name.en} (${q.veh.name.en})`,
+      labelId: isCharter ? `Sewa Mobil 10 Jam (${q.veh.name.id})` : `${dir.label.id} · ${q.area.name.id} (${q.veh.name.id})`,
       priceUsd: q.usd,
-      priceIdr: q.idr
+      priceIdr: q.idr,
+      services: ["transfers"]
     });
-    $("#concierge").scrollIntoView({ behavior: "smooth" });
   });
 
-  els.clearPlanBtn.addEventListener("click", () => {
-    state.planItems = [];
-    renderPlanSummary();
-    renderTours();
-    renderExperiences();
-    renderVisualPackages();
-    showToast(t("toasts.cleared"));
+  els.clearSelectedBtn.addEventListener("click", () => {
+    state.selectedInquiry = null;
+    renderSelectedBanner();
   });
 
-  els.conciergeForm.addEventListener("submit", (e) => {
+  els.inquireForm.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!els.guestName.value.trim()) {
       els.guestName.focus();
-      showToast(t("toasts.needName"));
+      toast(t("toasts.needName"));
       return;
     }
-    const text = buildInquiryText();
-    window.open(buildWaUrl(text), "_blank", "noopener,noreferrer");
+    window.open(waLink(composeMessage()), "_blank", "noopener,noreferrer");
   });
 
-  els.copyBriefBtn.addEventListener("click", async () => {
-    const text = buildInquiryText();
+  els.copyInquiryBtn.addEventListener("click", async () => {
+    const text = composeMessage();
     try {
       await navigator.clipboard.writeText(text);
-      showToast(t("toasts.copied"));
+      toast(t("toasts.copied"));
     } catch {
       const ta = document.createElement("textarea");
       ta.value = text;
@@ -976,92 +778,45 @@
       ta.select();
       document.execCommand("copy");
       ta.remove();
-      showToast(t("toasts.copied"));
+      toast(t("toasts.copied"));
     }
   });
 
-  els.lightboxPrev.addEventListener("click", () => {
-    state.lightboxIndex -= 1;
+  els.lbPrev.addEventListener("click", () => {
+    state.lbIndex -= 1;
     updateLightbox();
   });
 
-  els.lightboxNext.addEventListener("click", () => {
-    state.lightboxIndex += 1;
+  els.lbNext.addEventListener("click", () => {
+    state.lbIndex += 1;
     updateLightbox();
   });
 
-  // Keyboard Accessibility
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (els.lightbox.classList.contains("is-open")) closeLightbox();
-      else if (els.tourModal.classList.contains("is-open")) closeTourModal();
-      else if (els.mobileDrawer.classList.contains("is-open")) setDrawerOpen(false);
+      else if (els.routeDrawer.classList.contains("is-open")) closeDrawer();
+      else if (els.mobileMenu.classList.contains("is-open")) setMenuOpen(false);
     } else if (els.lightbox.classList.contains("is-open")) {
       if (e.key === "ArrowLeft") {
-        state.lightboxIndex -= 1;
+        state.lbIndex -= 1;
         updateLightbox();
       } else if (e.key === "ArrowRight") {
-        state.lightboxIndex += 1;
+        state.lbIndex += 1;
         updateLightbox();
       }
     }
   });
 
-  // Scroll Effects (Header State, Progress Bar, Smart Floating Pill)
-  const conciergeSection = $("#concierge");
-  const footerSection = $(".site-footer");
-
-  const syncFloatingVisibility = () => {
-    const vh = window.innerHeight || 800;
-    const pastHero = window.scrollY > Math.max(620, vh * 0.85);
-    const cRect = conciergeSection ? conciergeSection.getBoundingClientRect() : null;
-    const fRect = footerSection ? footerSection.getBoundingClientRect() : null;
-    const inConcierge = Boolean(cRect && cRect.top < vh - 40 && cRect.bottom > 40);
-    const inFooter = Boolean(fRect && fRect.top < vh);
-    els.floatingConcierge.classList.toggle("is-visible", pastHero && !inConcierge && !inFooter);
-  };
-
   const onScroll = () => {
-    const y = window.scrollY;
-    els.header.classList.toggle("is-scrolled", y > 40);
-    syncFloatingVisibility();
-
-    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-    const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (y / maxScroll) * 100)) : 0;
-    els.scrollProgress.style.width = `${pct}%`;
+    els.header.classList.toggle("is-solid", window.scrollY > 48);
   };
   window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", syncFloatingVisibility, { passive: true });
   onScroll();
 
-  // Scroll Reveal Observer
-  const setupReveal = () => {
-    const targets = $$(".reveal");
-    if (!("IntersectionObserver" in window)) {
-      targets.forEach((el) => el.classList.add("is-revealed"));
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-revealed");
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -30px 0px" }
-    );
-    targets.forEach((el) => io.observe(el));
-  };
+  els.travelDate.min = new Date().toISOString().split("T")[0];
+  const yr = $("#currentYear");
+  if (yr) yr.textContent = String(new Date().getFullYear());
 
-  // Set min date for travel input & footer year
-  const today = new Date().toISOString().split("T")[0];
-  els.travelDate.min = today;
-  const yearEl = $("#currentYear");
-  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
-
-  // Initialize
   renderAll();
-  setupReveal();
 })();
