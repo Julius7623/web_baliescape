@@ -1,822 +1,1140 @@
 /* ==========================================================================
-   Bali Escape — Minimalist Interactive Controller
+   Bali Escape — Interactive Controller (Deo Visual Swiss UX Engine)
    ========================================================================== */
-
 (() => {
   "use strict";
 
   const DATA = window.BALI_ESCAPE_DATA;
   if (!DATA) return;
 
-  const state = {
-    lang: localStorage.getItem("be_lang") === "id" ? "id" : "en",
-    currency: localStorage.getItem("be_currency") === "IDR" ? "IDR" : "USD",
-    tourCat: "all",
-    studioTab: "photo",
-    journalTab: "all",
-    transferDir: "pickup",
-    transferArea: "ubud",
-    transferVehicle: "mpv",
-    selectedInquiry: null, // { labelEn, labelId, priceUsd, priceIdr }
-    checkedServices: new Set(["tours", "photo"]),
-    drawerTourId: null,
-    drawerAddon: "none",
-    lbIndex: 0
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const el = (tag, o = {}, kids = []) => {
+    const e = document.createElement(tag);
+    for (const a in o) {
+      if (a === "text") e.textContent = o[a];
+      else if (a === "className") e.className = o[a];
+      else e.setAttribute(a, o[a]);
+    }
+    [].concat(kids).forEach((c) => c && e.append(c));
+    return e;
+  };
+  const ic = (id, cls = "ic-s") => {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("class", cls);
+    s.setAttribute("aria-hidden", "true");
+    const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    u.setAttribute("href", "#" + id);
+    s.append(u);
+    return s;
   };
 
-  const $ = (sel, root = document) => root.querySelector(sel);
-  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const NB = "\u00A0";
+  const HR_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+  const BL_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  const HR_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const BL_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-  const els = {
-    header: $("#siteHeader"),
-    menuBtn: $("#menuBtn"),
-    mobileMenu: $("#mobileMenu"),
-    tourTabs: $("#tourTabs"),
-    routeGrid: $("#routeGrid"),
-    expList: $("#expList"),
-    studioTabs: $("#studioTabs"),
-    rateSheet: $("#rateSheet"),
-    journalTabs: $("#journalTabs"),
-    journalGrid: $("#journalGrid"),
-    transferInclusions: $("#transferInclusions"),
-    transferDirTabs: $("#transferDirTabs"),
-    transferAreaBlock: $("#transferAreaBlock"),
-    transferAreaSelect: $("#transferAreaSelect"),
-    vehicleList: $("#vehicleList"),
-    transferQuoteCaption: $("#transferQuoteCaption"),
-    transferQuotePrice: $("#transferQuotePrice"),
-    bookTransferBtn: $("#bookTransferBtn"),
-    qaList: $("#qaList"),
-    selectedBanner: $("#selectedBanner"),
-    selectedBannerText: $("#selectedBannerText"),
-    clearSelectedBtn: $("#clearSelectedBtn"),
-    serviceChecks: $("#serviceChecks"),
-    inquireForm: $("#inquireForm"),
-    guestName: $("#guestName"),
-    guestCount: $("#guestCount"),
-    travelDate: $("#travelDate"),
-    hotelArea: $("#hotelArea"),
-    tripNotes: $("#tripNotes"),
-    copyInquiryBtn: $("#copyInquiryBtn"),
-    routeDrawer: $("#routeDrawer"),
-    drawerKicker: $("#drawerKicker"),
-    drawerBody: $("#drawerBody"),
-    lightbox: $("#lightbox"),
-    lbImg: $("#lbImg"),
-    lbTitle: $("#lbTitle"),
-    lbMeta: $("#lbMeta"),
-    lbPrev: $("#lbPrev"),
-    lbNext: $("#lbNext"),
-    toast: $("#toast")
+  const state = {
+    lang: (() => { try { return localStorage.getItem("be_lang") === "id" ? "id" : "en"; } catch { return "en"; } })(),
+    curr: (() => { try { return localStorage.getItem("be_curr") === "IDR" ? "IDR" : "USD"; } catch { return "USD"; } })(),
+    galIdx: 0,
+    pkgIdx: 0,
+    subIdx: {},
+    selectedPkg: null // { catId, catTitleEn, catTitleId, sumEn, sumId, usd, idr }
   };
 
   const t = (path) => {
     let cur = DATA.i18n[state.lang];
-    for (const part of path.split(".")) {
+    for (const p of path.split(".")) {
       if (cur == null) return path;
-      cur = cur[part];
+      cur = cur[p];
     }
     return cur ?? path;
   };
-
   const loc = (v) => (v == null ? "" : typeof v === "string" ? v : v[state.lang] ?? v.en ?? "");
 
   const fmtPrice = (usd, idr) => {
-    if (state.currency === "IDR") {
-      const r = Math.round(idr / 10000) * 10000;
-      return "Rp " + r.toLocaleString("id-ID");
+    if (state.curr === "IDR") {
+      if (idr >= 1000000) {
+        const m = idr / 1000000;
+        const str = Number.isInteger(m) ? String(m) : m.toFixed(2).replace(/0$/, "").replace(".", ",");
+        return "Rp" + NB + str + NB + "jt";
+      }
+      return "Rp" + NB + Math.round(idr / 1000) + NB + "rb";
     }
     return "$" + Math.round(usd).toLocaleString("en-US");
   };
 
-  const esc = (s) =>
-    String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-
-  let toastTimer = null;
-  const toast = (msg) => {
-    els.toast.textContent = msg;
-    els.toast.classList.add("is-show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.remove("is-show"), 2600);
+  const fmtDate = (d) => {
+    const m = (d || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return d;
+    const dt = new Date(+m[1], +m[2] - 1, +m[3]);
+    if (state.lang === "id") return `${HR_ID[dt.getDay()]}, ${+m[3]} ${BL_ID[+m[2] - 1]} ${m[1]}`;
+    return `${HR_EN[dt.getDay()]}, ${+m[3]} ${BL_EN[+m[2] - 1]} ${m[1]}`;
   };
 
-  const waLink = (text) => {
-    const phone = String(DATA.brand.whatsapp).replace(/\D/g, "");
-    return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+  const S = DATA.settings;
+  const num = String(S.whatsapp || "").replace(/\D/g, "");
+  const wa = (txt) => `https://wa.me/${num}?text=${encodeURIComponent(txt)}`;
+  const fmtPhone = (n) => (n ? "+" + n.replace(/^(\d{2})(\d{3})(\d{4})(\d+)$/, "$1 $2-$3-$4") : "");
+  const igHandle = (u) => {
+    const m = String(u || "").match(/instagram\.com\/([^/?#]+)/i);
+    return m ? "@" + m[1] : "Instagram";
   };
 
-  const syncContacts = () => {
-    const baseMsg = DATA.i18n[state.lang].wa.greeting;
-    $$(".js-wa-direct").forEach((a) => (a.href = waLink(baseMsg)));
-    $$(".js-ig-link").forEach((a) => (a.href = DATA.brand.instagram));
-    $$(".js-email-link").forEach((a) => (a.href = `mailto:${DATA.brand.email}`));
-
-    const waDisp = $("#contactWaDisplay");
-    const igDisp = $("#contactIgDisplay");
-    const emDisp = $("#contactEmailDisplay");
-    if (waDisp) waDisp.textContent = DATA.brand.whatsappDisplay;
-    if (igDisp) igDisp.textContent = DATA.brand.instagramHandle;
-    if (emDisp) emDisp.textContent = DATA.brand.email;
+  // Toast
+  let toastTm;
+  const toast = (msg, type = "ok") => {
+    const box = $("#toast");
+    if (!box) return;
+    box.replaceChildren(ic(type === "err" ? "ic-alert" : "ic-check", "ic-s"), el("span", { text: msg }));
+    box.classList.toggle("is-err", type === "err");
+    box.classList.add("show");
+    clearTimeout(toastTm);
+    toastTm = setTimeout(() => box.classList.remove("show"), 2800);
   };
 
-  const applyTranslations = () => {
-    document.documentElement.lang = state.lang;
-    $$("[data-i18n]").forEach((el) => {
-      const v = t(el.dataset.i18n);
-      if (typeof v === "string") el.textContent = v;
-    });
-    $$("[data-i18n-placeholder]").forEach((el) => {
-      const v = t(el.dataset.i18nPlaceholder);
-      if (typeof v === "string") el.placeholder = v;
-    });
+  // Inline field error with gentle shake
+  const setErr = (field, msg) => {
+    const box = field && field.closest(".fld");
+    if (!box) return;
+    const errEl = box.querySelector(".f-err");
+    if (msg) {
+      field.classList.add("bad");
+      field.classList.remove("ok");
+      field.setAttribute("aria-invalid", "true");
+      if (errEl) errEl.replaceChildren(ic("ic-alert", "ic-s"), el("span", { text: msg }));
+      box.classList.remove("shake");
+      void box.offsetWidth;
+      box.classList.add("shake");
+    } else {
+      field.classList.remove("bad");
+      field.removeAttribute("aria-invalid");
+      if (errEl) errEl.replaceChildren();
+    }
+  };
 
-    $$("[data-lang]").forEach((btn) => {
-      const on = btn.dataset.lang === state.lang;
-      btn.classList.toggle("is-active", on);
-      btn.setAttribute("aria-pressed", String(on));
-    });
-    $$("[data-currency]").forEach((btn) => {
-      const on = btn.dataset.currency === state.currency;
-      btn.classList.toggle("is-active", on);
-      btn.setAttribute("aria-pressed", String(on));
-    });
+  // Image helper & preloader
+  const warmed = new Map();
+  const warm = (u) => {
+    if (!u || warmed.has(u)) return;
+    const im = new Image();
+    im.decoding = "async";
+    im.src = u;
+    warmed.set(u, im);
+  };
+  const ready = (u) => {
+    const im = warmed.get(u);
+    return !!(im && im.complete && im.naturalWidth);
+  };
+  const reduced = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
 
-    const opts = {
-      en: [
-        ["1", "1 Guest — Solo"],
-        ["2", "2 Guests — Couple"],
-        ["3-4", "3–4 Guests — Family / Friends"],
-        ["5-7", "5–7 Guests — Small Group"],
-        ["8+", "8+ Guests — Private Group"]
-      ],
-      id: [
-        ["1", "1 Orang — Solo"],
-        ["2", "2 Orang — Pasangan"],
-        ["3-4", "3–4 Orang — Keluarga / Teman"],
-        ["5-7", "5–7 Orang — Grup Kecil"],
-        ["8+", "8+ Orang — Rombongan"]
-      ]
+  const mkImg = (src, alt, eager) => {
+    const i = el("img", {
+      className: "im",
+      src: src || "",
+      alt: alt || "",
+      loading: eager ? "eager" : "lazy",
+      decoding: "async"
+    });
+    i.setAttribute("fetchpriority", eager ? "high" : "low");
+    i.onerror = () => i.classList.add("er");
+    return i;
+  };
+
+  // Sliding underline segmented tabs (identical to Deo Visual)
+  const SEGS = new Set();
+  addEventListener("resize", () =>
+    SEGS.forEach((s) => {
+      if (s.box.isConnected) s.fn();
+      else SEGS.delete(s);
+    })
+  );
+
+  const seg = (box, names, fn, first = 0) => {
+    SEGS.forEach((s) => { if (s.box === box) SEGS.delete(s); });
+    box.replaceChildren();
+    box.classList.remove("ready", "fade-l", "fade-r");
+    box.setAttribute("role", "tablist");
+    const th = el("i", { className: "th" });
+    box.append(th);
+
+    const fade = () => {
+      const max = box.scrollWidth - box.clientWidth;
+      box.classList.toggle("fade-l", max > 2 && box.scrollLeft > 2);
+      box.classList.toggle("fade-r", max > 2 && box.scrollLeft < max - 2);
     };
-    const prev = els.guestCount.value || "2";
-    els.guestCount.innerHTML = opts[state.lang].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
-    els.guestCount.value = prev;
-
-    syncContacts();
+    const mv = () => {
+      const b = box.querySelector("button.on");
+      if (b) {
+        th.style.width = b.offsetWidth + "px";
+        th.style.transform = `translateX(${b.offsetLeft}px)`;
+      }
+      fade();
+    };
+    const btns = [];
+    const pick = (i, user) => {
+      btns.forEach((x, k) => {
+        x.classList.toggle("on", k === i);
+        x.setAttribute("aria-selected", String(k === i));
+        x.tabIndex = k === i ? 0 : -1;
+      });
+      mv();
+      requestAnimationFrame(mv);
+      if (user) {
+        const b = btns[i];
+        box.scrollTo({ left: b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2, behavior: "smooth" });
+        fn(i, false);
+      }
+    };
+    names.forEach((n, i) => {
+      const b = el("button", { type: "button", role: "tab", text: n });
+      b.onclick = () => {
+        if (!b.classList.contains("on")) pick(i, true);
+      };
+      btns.push(b);
+      box.append(b);
+    });
+    box.onkeydown = (e) => {
+      const k = btns.findIndex((x) => x.classList.contains("on"));
+      let j = -1;
+      if (e.key === "ArrowRight") j = (k + 1) % btns.length;
+      if (e.key === "ArrowLeft") j = (k - 1 + btns.length) % btns.length;
+      if (e.key === "Home") j = 0;
+      if (e.key === "End") j = btns.length - 1;
+      if (j >= 0) {
+        e.preventDefault();
+        pick(j, true);
+        btns[j].focus({ preventScroll: true });
+      }
+    };
+    box.addEventListener("scroll", fade, { passive: true });
+    pick(first, false);
+    fn(first, true);
+    requestAnimationFrame(() => {
+      mv();
+      requestAnimationFrame(() => box.classList.add("ready"));
+    });
+    SEGS.add({ box, fn: mv });
   };
 
-  // Prefill Direct Inquiry cleanly without shopping cart clutter
-  const setInquirySelection = ({ labelEn, labelId, priceUsd, priceIdr, services = [] }) => {
-    state.selectedInquiry = { labelEn, labelId, priceUsd, priceIdr };
-    services.forEach((s) => state.checkedServices.add(s));
-    renderSelectedBanner();
-    renderServiceChecks();
-    toast(t("toasts.prefilled"));
-    $("#inquire").scrollIntoView({ behavior: "smooth" });
-  };
-
-  const renderSelectedBanner = () => {
-    if (!state.selectedInquiry) {
-      els.selectedBanner.hidden = true;
+  // Smooth height-animated content swap (safe for nested sub-tabs)
+  const swap = (box, fn) => {
+    clearTimeout(box._a);
+    clearTimeout(box._b);
+    const parentSw = box.parentElement && box.parentElement.closest(".sw");
+    if (parentSw) {
+      clearTimeout(parentSw._b);
+      parentSw.style.height = "";
+      parentSw.style.overflow = "";
+    }
+    const h = box.offsetHeight;
+    if (!h) {
+      box.classList.remove("out");
+      fn();
       return;
     }
-    const { labelEn, labelId, priceUsd, priceIdr } = state.selectedInquiry;
-    const label = state.lang === "id" ? labelId : labelEn;
-    els.selectedBannerText.textContent = `${label} — ${fmtPrice(priceUsd, priceIdr)}`;
-    els.selectedBanner.hidden = false;
+    box.style.height = h + "px";
+    box.style.overflow = "hidden";
+    box.classList.add("out");
+    box._a = setTimeout(() => {
+      fn();
+      box.style.height = "auto";
+      const nh = box.offsetHeight;
+      box.style.height = h + "px";
+      void box.offsetHeight;
+      box.style.height = nh + "px";
+      box.classList.remove("out");
+      box._b = setTimeout(() => {
+        box.style.height = "";
+        box.style.overflow = "";
+      }, 300);
+    }, 120);
   };
 
-  // 1. Tours
-  const renderTourTabs = () => {
-    els.tourTabs.innerHTML = DATA.tourCategories
-      .map((c) => {
-        const on = c.id === state.tourCat;
-        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-tour-cat="${c.id}">${esc(loc(c.label))}</button>`;
-      })
-      .join("");
+  // Scroll-reveal
+  const rvIO =
+    "IntersectionObserver" in window && !reduced()
+      ? new IntersectionObserver(
+          (es) => {
+            es.forEach((e) => {
+              if (e.isIntersecting) {
+                e.target.classList.add("in");
+                rvIO.unobserve(e.target);
+              }
+            });
+          },
+          { rootMargin: "0px 0px 40px 0px", threshold: 0.01 }
+        )
+      : null;
+
+  const reveal = (nodes, stagger = false) => {
+    if (!rvIO) return;
+    [].concat(nodes)
+      .filter(Boolean)
+      .forEach((n, i) => {
+        if (n.classList.contains("rv") || n.classList.contains("in")) return;
+        const r = n.getBoundingClientRect();
+        if (r.top < innerHeight * 0.96) return;
+        n.classList.add("rv");
+        if (stagger) {
+          const st = i % 3;
+          if (st) n.dataset.st = String(st);
+        }
+        rvIO.observe(n);
+      });
   };
 
-  const renderRoutes = () => {
-    const list = state.tourCat === "all" ? DATA.tours : DATA.tours.filter((x) => x.category === state.tourCat);
-    els.routeGrid.innerHTML = list
-      .map((tour, idx) => {
-        const unit = tour.unitType === "two" ? t("tours.perTwo") : t("tours.perCar");
-        const loading = idx < 2 ? 'decoding="async"' : 'loading="lazy" decoding="async"';
-        return `
-          <article class="route-item">
-            <a href="#tours" class="route-photo" data-open-drawer="${tour.id}" aria-label="${esc(loc(tour.title))}">
-              <img src="${tour.image}" alt="${esc(loc(tour.title))}" ${loading}>
-            </a>
-            <div class="route-meta">
-              <span>${esc(loc(tour.region))} · ${esc(loc(tour.duration))}</span>
-              <span class="route-price">${esc(t("tours.from"))} ${fmtPrice(tour.priceUsd, tour.priceIdr)} ${esc(unit)}</span>
-            </div>
-            <h3 class="route-title">${esc(loc(tour.title))}</h3>
-            <p class="route-desc">${esc(loc(tour.desc))}</p>
-            <div class="route-foot">
-              <button type="button" class="link-arrow" data-open-drawer="${tour.id}">${esc(t("tours.viewBtn"))}</button>
-              <span class="route-visual-note">${esc(t("tours.visualReady"))}</span>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
-  };
+  // Lightbox with View Transitions + Swipe + Keyboard
+  let lbList = [];
+  let lbBtns = [];
+  let lbCur = 0;
+  let onLbState = null;
 
-  // 2. Experiences
-  const renderExperiences = () => {
-    els.expList.innerHTML = DATA.experiences
-      .map(
-        (exp, i) => `
-        <article class="exp-row ${i % 2 === 1 ? "exp-row--flip" : ""}">
-          <div class="exp-photo">
-            <img src="${exp.image}" alt="${esc(loc(exp.title))}" loading="lazy" decoding="async">
-          </div>
-          <div class="exp-copy">
-            <p class="exp-meta">${esc(loc(exp.meta))}</p>
-            <h3 class="exp-title">${esc(loc(exp.title))}</h3>
-            <p class="exp-desc">${esc(loc(exp.desc))}</p>
-            <div class="exp-bottom">
-              <span class="exp-price">${esc(t("tours.from"))} ${fmtPrice(exp.priceUsd, exp.priceIdr)}</span>
-              <button type="button" class="link-arrow" data-inquire-exp="${exp.id}">${esc(t("experiences.inquireBtn"))}</button>
-            </div>
-          </div>
-        </article>
-      `
-      )
-      .join("");
-  };
+  const lb = $("#lb");
+  const FOC = 'button,[href],[tabindex]:not([tabindex="-1"])';
+  const INERT = ["main", "#hd", "footer"];
+  let opener = null;
+  let lbHist = false;
+  let lbTm;
 
-  // 3. Studio Rate Sheet & Visual Journal
-  const renderStudioTabs = () => {
-    els.studioTabs.innerHTML = DATA.studioTabs
-      .map((tab) => {
-        const on = tab.id === state.studioTab;
-        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-studio-tab="${tab.id}">${esc(loc(tab.label))}</button>`;
-      })
-      .join("");
-  };
-
-  const renderRateSheet = () => {
-    const rows = DATA.studioRates[state.studioTab] || [];
-    els.rateSheet.innerHTML = rows
-      .map(
-        (row) => `
-        <article class="rate-row">
-          <div>
-            <p class="rate-duration">${esc(loc(row.duration))}</p>
-            <h3 class="rate-name">${esc(loc(row.name))}</h3>
-            <p class="rate-desc">${esc(loc(row.desc))}</p>
-          </div>
-          <ul class="rate-specs">
-            ${loc(row.specs).map((s) => `<li>${esc(s)}</li>`).join("")}
-          </ul>
-          <div class="rate-action">
-            <span class="rate-price">${fmtPrice(row.priceUsd, row.priceIdr)}</span>
-            <span class="rate-unit">${esc(loc(row.unit))}</span>
-            <button type="button" class="link-arrow link-arrow--light" data-inquire-rate="${row.id}">${esc(t("studio.inquireBtn"))}</button>
-          </div>
-        </article>
-      `
-      )
-      .join("");
-  };
-
-  const getFilteredJournal = () =>
-    state.journalTab === "all" ? DATA.journal : DATA.journal.filter((x) => x.category === state.journalTab);
-
-  const renderJournalTabs = () => {
-    els.journalTabs.innerHTML = DATA.journalTabs
-      .map((tab) => {
-        const on = tab.id === state.journalTab;
-        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-journal-tab="${tab.id}">${esc(loc(tab.label))}</button>`;
-      })
-      .join("");
-  };
-
-  const renderJournal = () => {
-    const items = getFilteredJournal();
-    const useWide = state.journalTab === "all";
-    els.journalGrid.innerHTML = items
-      .map(
-        (item, idx) => `
-        <button type="button" class="journal-card ${useWide && item.wide ? "journal-card--wide" : ""}" data-open-lb="${idx}">
-          <span class="journal-frame">
-            <img src="${item.src}" alt="${esc(loc(item.title))}" loading="lazy" decoding="async">
-          </span>
-          <span class="journal-cap">
-            <strong>${esc(loc(item.title))}</strong>
-            <span>${esc(loc(item.meta))}</span>
-          </span>
-        </button>
-      `
-      )
-      .join("");
-  };
-
-  // 4. Transfers
-  const computeTransfer = () => {
-    const area = DATA.transfers.areas.find((a) => a.id === state.transferArea) || DATA.transfers.areas[0];
-    const veh = DATA.transfers.vehicles.find((v) => v.id === state.transferVehicle) || DATA.transfers.vehicles[0];
-    if (state.transferDir === "charter") {
-      return { usd: veh.charterUsd, idr: veh.charterIdr, caption: t("transfers.charterCaption"), area, veh };
-    }
-    return {
-      usd: Math.round(area.usd * veh.mult),
-      idr: Math.round((area.idr * veh.mult) / 10000) * 10000,
-      caption: t("transfers.oneWayCaption"),
-      area,
-      veh
+  const setInert = (on) => INERT.forEach((s) => { const n = $(s); if (n) n.inert = on; });
+  const tagVt = (n) => { if (n) { n.style.viewTransitionName = "ph"; n.setAttribute("data-vt", ""); } };
+  const morph = (fn) => {
+    if (!document.startViewTransition || reduced()) return fn();
+    const root = document.documentElement;
+    lb.classList.add("vt");
+    root.classList.add("vt-photo");
+    const tr = document.startViewTransition(fn);
+    const done = () => {
+      lb.classList.remove("vt");
+      root.classList.remove("vt-photo");
+      $$("[data-vt]").forEach((n) => {
+        n.style.viewTransitionName = "";
+        n.removeAttribute("data-vt");
+      });
     };
+    tr.finished.then(done, done);
   };
 
-  const renderTransfers = () => {
-    const inc = DATA.i18n[state.lang].transfers.inclusions;
-    els.transferInclusions.innerHTML = inc.map((line) => `<li>${esc(line)}</li>`).join("");
-
-    els.transferDirTabs.innerHTML = DATA.transfers.directions
-      .map((d) => {
-        const on = d.id === state.transferDir;
-        return `<button type="button" role="tab" aria-selected="${on}" class="tab-link ${on ? "is-active" : ""}" data-transfer-dir="${d.id}">${esc(loc(d.label))}</button>`;
-      })
-      .join("");
-
-    els.transferAreaBlock.hidden = state.transferDir === "charter";
-    els.transferAreaSelect.innerHTML = DATA.transfers.areas
-      .map((a) => `<option value="${a.id}">${esc(loc(a.name))}</option>`)
-      .join("");
-    els.transferAreaSelect.value = state.transferArea;
-
-    els.vehicleList.innerHTML = DATA.transfers.vehicles
-      .map((v) => {
-        const on = v.id === state.transferVehicle;
-        return `
-          <button type="button" class="vehicle-opt ${on ? "is-active" : ""}" data-vehicle="${v.id}">
-            <strong>${esc(loc(v.name))}</strong>
-            <span>${esc(loc(v.detail))}</span>
-          </button>
-        `;
-      })
-      .join("");
-
-    const q = computeTransfer();
-    els.transferQuoteCaption.textContent = q.caption;
-    els.transferQuotePrice.textContent = fmtPrice(q.usd, q.idr);
+  const preLb = (n) => {
+    const i = lbList[(n + lbList.length) % lbList.length];
+    if (i) warm(i.image);
   };
 
-  // 5. Q&A
-  const renderQA = () => {
-    els.qaList.innerHTML = DATA.qa
-      .map(
-        (item, i) => `
-        <div class="qa-item ${i === 0 ? "is-open" : ""}">
-          <button type="button" class="qa-btn" aria-expanded="${i === 0}" data-qa-toggle>
-            <span>${esc(loc(item.q))}</span>
-            <span class="qa-sign" aria-hidden="true">+</span>
-          </button>
-          <div class="qa-body">
-            <div class="qa-body-in">
-              <p>${esc(loc(item.a))}</p>
-            </div>
-          </div>
-        </div>
-      `
-      )
-      .join("");
-  };
-
-  // 6. Service Checkboxes
-  const renderServiceChecks = () => {
-    els.serviceChecks.innerHTML = DATA.services
-      .map((s) => {
-        const checked = state.checkedServices.has(s.id);
-        return `
-          <label class="check-item">
-            <input type="checkbox" value="${s.id}" ${checked ? "checked" : ""} data-service-check>
-            <span>${esc(loc(s.label))}</span>
-          </label>
-        `;
-      })
-      .join("");
-  };
-
-  // Route Drawer
-  const renderDrawer = () => {
-    const tour = DATA.tours.find((x) => x.id === state.drawerTourId);
-    if (!tour) return;
-
-    const addUsd = state.drawerAddon === "photo" ? tour.photoUsd : state.drawerAddon === "both" ? tour.bothUsd : 0;
-    const addIdr = state.drawerAddon === "photo" ? tour.photoIdr : state.drawerAddon === "both" ? tour.bothIdr : 0;
-    const totalUsd = tour.priceUsd + addUsd;
-    const totalIdr = tour.priceIdr + addIdr;
-
-    els.drawerKicker.textContent = `${loc(tour.region)} · ${loc(tour.duration)}`;
-    els.drawerBody.innerHTML = `
-      <div class="drawer-photo">
-        <img src="${tour.image}" alt="${esc(loc(tour.title))}">
-      </div>
-      <div>
-        <h2 class="drawer-title" id="drawerTitle">${esc(loc(tour.title))}</h2>
-        <p class="body-muted" style="margin-top:10px">${esc(loc(tour.desc))}</p>
-      </div>
-
-      <div>
-        <h3 class="mini-head">${esc(t("drawer.flowTitle"))}</h3>
-        <div class="timeline">
-          ${loc(tour.itinerary)
-            .map(
-              (s) => `
-            <div class="timeline-row">
-              <span class="timeline-time">${esc(s.time)}</span>
-              <span class="timeline-text">${esc(s.text)}</span>
-            </div>
-          `
-            )
-            .join("")}
-        </div>
-      </div>
-
-      <div>
-        <h3 class="mini-head">${esc(t("drawer.includedTitle"))}</h3>
-        <ul class="plain-list">
-          ${loc(tour.included).map((inc) => `<li>${esc(inc)}</li>`).join("")}
-        </ul>
-      </div>
-
-      <div>
-        <h3 class="mini-head">${esc(t("drawer.visualTitle"))}</h3>
-        <div class="drawer-addon-list">
-          <button type="button" class="drawer-addon-btn ${state.drawerAddon === "none" ? "is-active" : ""}" data-drawer-addon="none">
-            <strong>${esc(t("drawer.optNone"))}</strong>
-            <span>${esc(t("drawer.optNoneSub"))}</span>
-          </button>
-          ${
-            tour.photoUsd > 0
-              ? `<button type="button" class="drawer-addon-btn ${state.drawerAddon === "photo" ? "is-active" : ""}" data-drawer-addon="photo">
-                  <strong>${esc(t("drawer.optPhoto"))}</strong>
-                  <span>+${fmtPrice(tour.photoUsd, tour.photoIdr)} · ${esc(t("drawer.optPhotoSub"))}</span>
-                </button>`
-              : ""
-          }
-          <button type="button" class="drawer-addon-btn ${state.drawerAddon === "both" ? "is-active" : ""}" data-drawer-addon="both">
-            <strong>${esc(t("drawer.optBoth"))}</strong>
-            <span>+${fmtPrice(tour.bothUsd, tour.bothIdr)} · ${esc(t("drawer.optBothSub"))}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="drawer-foot">
-        <div>
-          <span class="quote-caption">${esc(t("drawer.estLabel"))}</span>
-          <div class="quote-figure">${fmtPrice(totalUsd, totalIdr)}</div>
-        </div>
-        <button type="button" class="btn btn-solid" id="drawerInquireBtn">${esc(t("drawer.inquireBtn"))}</button>
-      </div>
-    `;
-  };
-
-  const openDrawer = (tourId) => {
-    state.drawerTourId = tourId;
-    state.drawerAddon = "none";
-    renderDrawer();
-    els.routeDrawer.classList.add("is-open");
-    els.routeDrawer.setAttribute("aria-hidden", "false");
-    document.body.classList.add("is-locked");
-  };
-
-  const closeDrawer = () => {
-    els.routeDrawer.classList.remove("is-open");
-    els.routeDrawer.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("is-locked");
-  };
-
-  // Lightbox
-  const updateLightbox = () => {
-    const items = getFilteredJournal();
-    if (!items.length) return;
-    const item = items[(state.lbIndex + items.length) % items.length];
-    els.lbImg.src = item.src;
-    els.lbImg.alt = loc(item.title);
-    els.lbTitle.textContent = loc(item.title);
-    els.lbMeta.textContent = loc(item.meta);
-  };
-
-  const openLightbox = (index) => {
-    state.lbIndex = index;
-    updateLightbox();
-    els.lightbox.classList.add("is-open");
-    els.lightbox.setAttribute("aria-hidden", "false");
-    document.body.classList.add("is-locked");
-  };
-
-  const closeLightbox = () => {
-    els.lightbox.classList.remove("is-open");
-    els.lightbox.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("is-locked");
-  };
-
-  // Mobile Menu
-  const setMenuOpen = (open) => {
-    els.mobileMenu.classList.toggle("is-open", open);
-    els.mobileMenu.setAttribute("aria-hidden", String(!open));
-    els.menuBtn.setAttribute("aria-expanded", String(open));
-    document.body.classList.toggle("is-locked", open);
-  };
-
-  // Format Inquiry Message
-  const composeMessage = () => {
-    const w = DATA.i18n[state.lang].wa;
-    const name = els.guestName.value.trim() || "-";
-    const guests = els.guestCount.options[els.guestCount.selectedIndex]?.text || els.guestCount.value;
-    const date = els.travelDate.value || w.tbd;
-    const area = els.hotelArea.value.trim() || w.tbd;
-    const notes = els.tripNotes.value.trim();
-
-    const interests = Array.from(state.checkedServices)
-      .map((id) => {
-        const s = DATA.services.find((x) => x.id === id);
-        return s ? loc(s.label) : id;
-      })
-      .join(", ");
-
-    const lines = [w.greeting, ""];
-    if (state.selectedInquiry) {
-      const lbl = state.lang === "id" ? state.selectedInquiry.labelId : state.selectedInquiry.labelEn;
-      lines.push(`${w.selected}: ${lbl} (${fmtPrice(state.selectedInquiry.priceUsd, state.selectedInquiry.priceIdr)})`);
+  function showLb(n, dir = 0) {
+    clearTimeout(lbTm);
+    const first = !lb.classList.contains("on");
+    if (first) {
+      opener = document.activeElement;
+      if (onLbState) onLbState(true);
     }
-    lines.push(
-      `${w.name}: ${name}`,
-      `${w.travelers}: ${guests}`,
-      `${w.date}: ${date}`,
-      `${w.area}: ${area}`
+    lbCur = (n + lbList.length) % lbList.length;
+    const item = lbList[lbCur];
+    const im = el("img", { src: item.image, alt: loc(item.title) });
+    if (dir) im.classList.add(dir > 0 ? "sl-r" : "sl-l");
+    const caption =
+      loc(item.title) +
+      " · " +
+      loc(item.cat) +
+      (lbList.length > 1 ? ` · ${lbCur + 1} / ${lbList.length}` : "");
+    $("#lbc").replaceChildren(im, el("p", { id: "lbt", text: caption }));
+    lb.classList.toggle("one", lbList.length < 2);
+    if (first) {
+      lb.classList.add("open");
+      if (!lb.classList.contains("vt")) void lb.offsetWidth;
+    }
+    lb.classList.add("on");
+    document.body.classList.add("lock");
+    setInert(true);
+    if (first) {
+      if (!lbHist) {
+        history.pushState({ lb: 1 }, "");
+        lbHist = true;
+      }
+      setTimeout(() => lb.classList.contains("on") && lb.querySelector(".x").focus({ preventScroll: true }), 40);
+    }
+    if (lbList.length > 1) {
+      preLb(lbCur + 1);
+      preLb(lbCur - 1);
+    }
+  }
+
+  function openLb(k, btn) {
+    const item = lbList[k];
+    const th = btn && (btn.querySelector("img.is-cur") || btn.querySelector("img"));
+    if (th && ready(item.image) && th.getClientRects().length) {
+      tagVt(th);
+      morph(() => {
+        th.style.viewTransitionName = "";
+        showLb(k, 0);
+        tagVt($("#lbc img"));
+      });
+    } else {
+      showLb(k, 0);
+    }
+  }
+
+  const closeNow = (pop) => {
+    if (!lb.classList.contains("on")) return;
+    clearTimeout(lbTm);
+    lb.classList.remove("on");
+    document.body.classList.remove("lock");
+    setInert(false);
+    if (onLbState) onLbState(false);
+    if (lbHist) {
+      lbHist = false;
+      if (pop !== true) history.back();
+    }
+    if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+    if (lb.classList.contains("vt") || reduced()) {
+      lb.classList.remove("open");
+      $("#lbc").replaceChildren();
+    } else {
+      lbTm = setTimeout(() => {
+        if (!lb.classList.contains("on")) {
+          lb.classList.remove("open");
+          $("#lbc").replaceChildren();
+        }
+      }, 300);
+    }
+  };
+
+  const closeLb = (pop) => {
+    if (!lb.classList.contains("on")) return;
+    const li = $("#lbc img");
+    const btn = lbBtns[lbCur];
+    const th = btn && (btn.querySelector("img.is-cur") || btn.querySelector("img"));
+    const r = th && th.getBoundingClientRect();
+    if (li && r && r.bottom > 0 && r.top < innerHeight) {
+      tagVt(li);
+      morph(() => {
+        li.style.viewTransitionName = "";
+        closeNow(pop);
+        tagVt(th);
+      });
+    } else {
+      closeNow(pop);
+    }
+  };
+
+  addEventListener("popstate", () => closeLb(true));
+  lb.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (e.target.id === "lb" || b?.classList.contains("x")) closeLb();
+    else if (b?.classList.contains("pv")) showLb(lbCur - 1, -1);
+    else if (b?.classList.contains("nx")) showLb(lbCur + 1, 1);
+  };
+  let tx = 0;
+  let ty = 0;
+  lb.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  lb.addEventListener("touchend", (e) => {
+    const dx = e.changedTouches[0].clientX - tx;
+    const dy = e.changedTouches[0].clientY - ty;
+    if (dy > 85 && Math.abs(dy) > Math.abs(dx) * 1.3) { closeLb(); return; }
+    if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) && lbList.length > 1) showLb(lbCur + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
+  });
+  addEventListener("keydown", (e) => {
+    if (!lb.classList.contains("on")) return;
+    if (e.key === "Escape") closeLb();
+    if (e.key === "ArrowLeft" && lbList.length > 1) showLb(lbCur - 1, -1);
+    if (e.key === "ArrowRight" && lbList.length > 1) showLb(lbCur + 1, 1);
+    if (e.key === "Tab") {
+      const f = [...lb.querySelectorAll(FOC)].filter((x) => !x.disabled && x.getClientRects().length);
+      const a = document.activeElement;
+      const i = f.indexOf(a);
+      if (!f.length) return;
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && (i < 0 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+    }
+  });
+
+  // Hero Interactive Slideshow Stage (exact Deo Visual cadence & pause logic)
+  const featured = DATA.works.filter((w) => w.hero);
+  const hv = $("#hv");
+  let heroTitleEl = null;
+  let heroCatEl = null;
+  let heroIdx = 0;
+
+  if (featured.length && hv) {
+    const SLIDE_MS = 5000;
+    let timer = 0;
+    let cleanTm = 0;
+    let loadToken = 0;
+    let startedAt = 0;
+    let rem = SLIDE_MS;
+    let pHover = false, pFocus = false, pTouch = false, pVis = document.hidden, pView = false, pLb = false;
+
+    const frame = el("button", { type: "button", className: "hv-frame", "aria-label": "Preview featured photo" });
+    const cue = el("span", { className: "exp-cue", "aria-hidden": "true" }, [ic("ic-expand", "ic-s")]);
+    frame.append(cue);
+
+    heroTitleEl = el("span", { className: "hv-title" });
+    heroCatEl = el("span", { className: "hv-cat" });
+    const metaEl = el("div", { className: "hv-meta" }, [heroTitleEl, heroCatEl]);
+    const idxEl = el("span", { className: "hv-idx" });
+    const prevBtn = el("button", { type: "button", "aria-label": "Previous slide" }, [ic("ic-left", "ic-s")]);
+    const nextBtn = el("button", { type: "button", "aria-label": "Next slide" }, [ic("ic-right", "ic-s")]);
+    const ctrl = el("div", { className: "hv-ctrl" }, [idxEl, prevBtn, nextBtn]);
+    const bar = el("div", { className: "hv-bar" }, [metaEl, ctrl]);
+
+    const dots = [];
+    const prog = el(
+      "div",
+      { className: "hv-prog", role: "group", "aria-label": "Choose featured slide" },
+      featured.map((_, i) => {
+        const d = el("button", { type: "button", className: "hv-seg", "aria-label": `Slide ${i + 1} of ${featured.length}` }, [el("i")]);
+        d.onclick = () => { if (i !== heroIdx) goHero(i, false); };
+        dots.push(d);
+        return d;
+      })
     );
-    if (interests) lines.push(`${w.services}: ${interests}`);
-    if (notes) lines.push("", `${w.notes}: ${notes}`);
-    return lines.join("\n");
-  };
 
-  const renderAll = () => {
-    applyTranslations();
-    renderTourTabs();
-    renderRoutes();
-    renderExperiences();
-    renderStudioTabs();
-    renderRateSheet();
-    renderJournalTabs();
-    renderJournal();
-    renderTransfers();
-    renderQA();
-    renderServiceChecks();
-    renderSelectedBanner();
-    if (els.routeDrawer.classList.contains("is-open")) renderDrawer();
-    if (els.lightbox.classList.contains("is-open")) updateLightbox();
-  };
+    const isPaused = () => featured.length < 2 || reduced() || pHover || pFocus || pTouch || pVis || pView || pLb;
 
-  // Delegated Events
-  document.addEventListener("click", (e) => {
-    const langBtn = e.target.closest("[data-lang]");
-    if (langBtn) {
-      state.lang = langBtn.dataset.lang;
-      localStorage.setItem("be_lang", state.lang);
-      renderAll();
-      return;
-    }
+    const syncProg = (reset) => {
+      dots.forEach((d, k) => {
+        d.classList.toggle("done", k < heroIdx);
+        if (k === heroIdx) {
+          if (reset) { d.classList.remove("run"); void d.offsetWidth; }
+          d.classList.add("run");
+          d.setAttribute("aria-current", "true");
+        } else {
+          d.classList.remove("run");
+          d.removeAttribute("aria-current");
+        }
+      });
+    };
 
-    const currBtn = e.target.closest("[data-currency]");
-    if (currBtn) {
-      state.currency = currBtn.dataset.currency;
-      localStorage.setItem("be_currency", state.currency);
-      renderAll();
-      return;
-    }
-
-    const jumpStudio = e.target.closest("[data-jump-studio]");
-    if (jumpStudio) {
-      state.studioTab = jumpStudio.dataset.jumpStudio;
-      renderStudioTabs();
-      renderRateSheet();
-      return;
-    }
-
-    const tourTab = e.target.closest("[data-tour-cat]");
-    if (tourTab) {
-      state.tourCat = tourTab.dataset.tourCat;
-      renderTourTabs();
-      renderRoutes();
-      return;
-    }
-
-    const openD = e.target.closest("[data-open-drawer]");
-    if (openD) {
-      e.preventDefault();
-      openDrawer(openD.dataset.openDrawer);
-      return;
-    }
-
-    const dAddon = e.target.closest("[data-drawer-addon]");
-    if (dAddon) {
-      state.drawerAddon = dAddon.dataset.drawerAddon;
-      renderDrawer();
-      return;
-    }
-
-    if (e.target.closest("#drawerInquireBtn")) {
-      const tour = DATA.tours.find((x) => x.id === state.drawerTourId);
-      if (tour) {
-        const a = state.drawerAddon;
-        const addUsd = a === "photo" ? tour.photoUsd : a === "both" ? tour.bothUsd : 0;
-        const addIdr = a === "photo" ? tour.photoIdr : a === "both" ? tour.bothIdr : 0;
-        const sufEn = a === "photo" ? " + Photographer" : a === "both" ? " + Photo & 4K Film" : "";
-        const sufId = a === "photo" ? " + Fotografer" : a === "both" ? " + Foto & Video 4K" : "";
-        const services = ["tours"];
-        if (a === "photo" || a === "both") services.push("photo");
-        if (a === "both") services.push("video");
-        closeDrawer();
-        setInquirySelection({
-          labelEn: `${tour.title.en}${sufEn}`,
-          labelId: `${tour.title.id}${sufId}`,
-          priceUsd: tour.priceUsd + addUsd,
-          priceIdr: tour.priceIdr + addIdr,
-          services
-        });
+    const syncPlay = () => {
+      clearTimeout(timer);
+      timer = 0;
+      const paused = isPaused();
+      hv.classList.toggle("paused", paused);
+      if (paused) {
+        if (startedAt) { rem = Math.max(400, rem - (Date.now() - startedAt)); startedAt = 0; }
+        return;
       }
-      return;
-    }
+      startedAt = Date.now();
+      timer = setTimeout(() => {
+        if (!isPaused()) goHero(heroIdx + 1, false);
+      }, rem);
+    };
 
-    const inqExp = e.target.closest("[data-inquire-exp]");
-    if (inqExp) {
-      const exp = DATA.experiences.find((x) => x.id === inqExp.dataset.inquireExp);
-      if (exp) {
-        setInquirySelection({
-          labelEn: exp.title.en,
-          labelId: exp.title.id,
-          priceUsd: exp.priceUsd,
-          priceIdr: exp.priceIdr,
-          services: ["experiences"]
-        });
+    const mountImg = (it, animate) => {
+      const tok = ++loadToken;
+      const pic = mkImg(it.image, loc(it.title), true);
+      pic.classList.add("is-cur");
+      const prevImgs = [...frame.querySelectorAll("img")];
+      if (!animate || !prevImgs.length || reduced()) {
+        clearTimeout(cleanTm);
+        prevImgs.forEach((x) => x.remove());
+        frame.insertBefore(pic, cue);
+        return;
       }
-      return;
-    }
-
-    const sTab = e.target.closest("[data-studio-tab]");
-    if (sTab) {
-      state.studioTab = sTab.dataset.studioTab;
-      renderStudioTabs();
-      renderRateSheet();
-      return;
-    }
-
-    const inqRate = e.target.closest("[data-inquire-rate]");
-    if (inqRate) {
-      const all = [...DATA.studioRates.photo, ...DATA.studioRates.video, ...DATA.studioRates.combined];
-      const r = all.find((x) => x.id === inqRate.dataset.inquireRate);
-      if (r) {
-        const services = r.id.startsWith("video") ? ["video"] : r.id.startsWith("combo") ? ["tours", "photo", "video"] : ["photo"];
-        setInquirySelection({
-          labelEn: `${r.name.en} (${r.duration.en})`,
-          labelId: `${r.name.id} (${r.duration.id})`,
-          priceUsd: r.priceUsd,
-          priceIdr: r.priceIdr,
-          services
-        });
+      prevImgs.slice(0, -1).forEach((x) => x.remove());
+      prevImgs.forEach((x) => { x.classList.remove("is-cur", "hv-enter", "hv-live"); x.classList.add("hv-old"); });
+      pic.classList.add("hv-enter");
+      frame.insertBefore(pic, cue);
+      const revealPic = () => {
+        if (tok !== loadToken || !pic.isConnected) return;
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (tok !== loadToken || !pic.isConnected) return;
+            pic.classList.add("hv-live");
+            clearTimeout(cleanTm);
+            cleanTm = setTimeout(() => {
+              if (tok !== loadToken) return;
+              frame.querySelectorAll("img.hv-old").forEach((x) => x.remove());
+              pic.classList.remove("hv-enter", "hv-live");
+            }, 760);
+          })
+        );
+      };
+      if (pic.complete && pic.naturalWidth) revealPic();
+      else {
+        pic.addEventListener("load", revealPic, { once: true });
+        pic.addEventListener("error", revealPic, { once: true });
       }
-      return;
+    };
+
+    const goHero = (n, isInit) => {
+      heroIdx = (n + featured.length) % featured.length;
+      const it = featured[heroIdx];
+      mountImg(it, !isInit);
+      heroTitleEl.textContent = loc(it.title);
+      heroCatEl.textContent = loc(it.cat);
+      if (!isInit && !reduced()) {
+        metaEl.classList.remove("hv-fade");
+        void metaEl.offsetWidth;
+        metaEl.classList.add("hv-fade");
+      }
+      idxEl.textContent = `${heroIdx + 1} / ${featured.length}`;
+      warm(featured[(heroIdx + 1) % featured.length].image);
+      rem = SLIDE_MS;
+      startedAt = 0;
+      syncProg(true);
+      syncPlay();
+    };
+
+    frame.onclick = () => {
+      lbList = featured;
+      lbBtns = featured.map((_, idx) => (idx === heroIdx ? frame : null));
+      openLb(heroIdx, frame);
+    };
+    prevBtn.onclick = () => goHero(heroIdx - 1, false);
+    nextBtn.onclick = () => goHero(heroIdx + 1, false);
+
+    hv.setAttribute("role", "region");
+    hv.setAttribute("aria-roledescription", "carousel");
+    hv.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { pHover = true; syncPlay(); } });
+    hv.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { pHover = false; syncPlay(); } });
+    hv.addEventListener("focusin", (e) => { if (e.target && e.target.matches && e.target.matches(":focus-visible")) { pFocus = true; syncPlay(); } });
+    hv.addEventListener("focusout", (e) => { if (!hv.contains(e.relatedTarget)) { pFocus = false; syncPlay(); } });
+    document.addEventListener("visibilitychange", () => { pVis = document.hidden; syncPlay(); });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((es) => { pView = !es[0].isIntersecting; syncPlay(); }, { threshold: 0.15 }).observe(hv);
     }
+    onLbState = (open) => { pLb = open; syncPlay(); };
 
-    const jTab = e.target.closest("[data-journal-tab]");
-    if (jTab) {
-      state.journalTab = jTab.dataset.journalTab;
-      renderJournalTabs();
-      renderJournal();
-      return;
-    }
-
-    const lbBtn = e.target.closest("[data-open-lb]");
-    if (lbBtn) {
-      openLightbox(Number(lbBtn.dataset.openLb));
-      return;
-    }
-
-    const tDir = e.target.closest("[data-transfer-dir]");
-    if (tDir) {
-      state.transferDir = tDir.dataset.transferDir;
-      renderTransfers();
-      return;
-    }
-
-    const vehBtn = e.target.closest("[data-vehicle]");
-    if (vehBtn) {
-      state.transferVehicle = vehBtn.dataset.vehicle;
-      renderTransfers();
-      return;
-    }
-
-    const qaBtn = e.target.closest("[data-qa-toggle]");
-    if (qaBtn) {
-      const item = qaBtn.closest(".qa-item");
-      const open = item.classList.toggle("is-open");
-      qaBtn.setAttribute("aria-expanded", String(open));
-      return;
-    }
-
-    if (e.target.closest("[data-close-drawer]")) closeDrawer();
-    if (e.target.closest("[data-close-lightbox]")) closeLightbox();
-    if (e.target.closest("[data-close-menu]")) setMenuOpen(false);
-  });
-
-  document.addEventListener("change", (e) => {
-    if (e.target.matches("[data-service-check]")) {
-      const v = e.target.value;
-      if (e.target.checked) state.checkedServices.add(v);
-      else state.checkedServices.delete(v);
-    }
-  });
-
-  els.menuBtn.addEventListener("click", () => setMenuOpen(!els.mobileMenu.classList.contains("is-open")));
-
-  els.transferAreaSelect.addEventListener("change", (e) => {
-    state.transferArea = e.target.value;
-    renderTransfers();
-  });
-
-  els.bookTransferBtn.addEventListener("click", () => {
-    const q = computeTransfer();
-    const dir = DATA.transfers.directions.find((d) => d.id === state.transferDir);
-    const isCharter = state.transferDir === "charter";
-    setInquirySelection({
-      labelEn: isCharter ? `10h Private Car (${q.veh.name.en})` : `${dir.label.en} · ${q.area.name.en} (${q.veh.name.en})`,
-      labelId: isCharter ? `Sewa Mobil 10 Jam (${q.veh.name.id})` : `${dir.label.id} · ${q.area.name.id} (${q.veh.name.id})`,
-      priceUsd: q.usd,
-      priceIdr: q.idr,
-      services: ["transfers"]
+    let hx = 0, hy = 0;
+    frame.addEventListener("touchstart", (e) => { hx = e.touches[0].clientX; hy = e.touches[0].clientY; pTouch = true; syncPlay(); }, { passive: true });
+    frame.addEventListener("touchcancel", () => { pTouch = false; syncPlay(); }, { passive: true });
+    frame.addEventListener("touchend", (e) => {
+      pTouch = false;
+      const dx = e.changedTouches[0].clientX - hx;
+      const dy = e.changedTouches[0].clientY - hy;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) { e.preventDefault(); goHero(heroIdx + (dx < 0 ? 1 : -1), false); }
+      else syncPlay();
     });
-  });
 
-  els.clearSelectedBtn.addEventListener("click", () => {
-    state.selectedInquiry = null;
-    renderSelectedBanner();
-  });
+    hv.append(frame, prog, bar);
+    goHero(0, true);
+  }
 
-  els.inquireForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (!els.guestName.value.trim()) {
-      els.guestName.focus();
-      toast(t("toasts.needName"));
+  // Booking DOM refs
+  const pkgChip = $("#pkg-chip");
+  const pkgVal = $("#pkg-val");
+  const pkgClr = $("#pkg-clr");
+  const ev = $("#ev");
+  const fn = $("#fn");
+  const dt = $("#dt");
+  const px = $("#px");
+  const locInp = $("#loc-inp");
+  const fm = $("#fm");
+  const dw = $("#dw");
+  const dh = $("#dh");
+  const dcl = $("#dcl");
+  const wapTxt = $("#wap-txt");
+  let evTouched = false;
+
+  const buildWaMsg = () => {
+    const name = fn.value.trim();
+    const serviceVal = ev.value;
+    const dateVal = dt.value;
+    const guestsVal = px.value;
+    const areaVal = locInp.value.trim();
+    const noteVal = fm.value.trim();
+
+    let line =
+      state.lang === "id"
+        ? name
+          ? `Halo ${S.brand}, saya ${name}. Saya ingin menanyakan jadwal & booking untuk ${serviceVal}`
+          : `Halo ${S.brand}, saya ingin menanyakan jadwal & booking untuk ${serviceVal}`
+        : name
+        ? `Hello ${S.brand}, I'm ${name}. I'd like to inquire about availability & booking for ${serviceVal}`
+        : `Hello ${S.brand}, I'd like to inquire about availability & booking for ${serviceVal}`;
+
+    if (state.selectedPkg) {
+      const sTxt = state.lang === "id" ? state.selectedPkg.sumId : state.selectedPkg.sumEn;
+      const pTxt = fmtPrice(state.selectedPkg.usd, state.selectedPkg.idr);
+      line += ` — ${sTxt} (${pTxt})`;
+    }
+    if (dateVal) line += (state.lang === "id" ? " pada " : " on ") + fmtDate(dateVal);
+    line += ".";
+
+    const extras = [];
+    if (guestsVal) extras.push((state.lang === "id" ? "Peserta: " : "Travelers: ") + guestsVal);
+    if (areaVal) extras.push((state.lang === "id" ? "Hotel / Area: " : "Hotel / Area: ") + areaVal);
+    if (noteVal) extras.push((state.lang === "id" ? "Catatan: " : "Notes: ") + noteVal);
+    if (extras.length) line += "\n" + extras.join("\n");
+    return line;
+  };
+
+  const syncPreview = () => {
+    if (wapTxt) wapTxt.textContent = buildWaMsg();
+  };
+
+  const renderPkgChip = () => {
+    if (!state.selectedPkg) {
+      pkgChip.hidden = true;
+      pkgVal.textContent = "";
       return;
     }
-    window.open(waLink(composeMessage()), "_blank", "noopener,noreferrer");
-  });
-
-  els.copyInquiryBtn.addEventListener("click", async () => {
-    const text = composeMessage();
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(t("toasts.copied"));
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-      toast(t("toasts.copied"));
-    }
-  });
-
-  els.lbPrev.addEventListener("click", () => {
-    state.lbIndex -= 1;
-    updateLightbox();
-  });
-
-  els.lbNext.addEventListener("click", () => {
-    state.lbIndex += 1;
-    updateLightbox();
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (els.lightbox.classList.contains("is-open")) closeLightbox();
-      else if (els.routeDrawer.classList.contains("is-open")) closeDrawer();
-      else if (els.mobileMenu.classList.contains("is-open")) setMenuOpen(false);
-    } else if (els.lightbox.classList.contains("is-open")) {
-      if (e.key === "ArrowLeft") {
-        state.lbIndex -= 1;
-        updateLightbox();
-      } else if (e.key === "ArrowRight") {
-        state.lbIndex += 1;
-        updateLightbox();
-      }
-    }
-  });
-
-  const onScroll = () => {
-    els.header.classList.toggle("is-solid", window.scrollY > 48);
+    const cTitle = state.lang === "id" ? state.selectedPkg.catTitleId : state.selectedPkg.catTitleEn;
+    const sum = state.lang === "id" ? state.selectedPkg.sumId : state.selectedPkg.sumEn;
+    pkgVal.textContent = `${cTitle} · ${sum} (${fmtPrice(state.selectedPkg.usd, state.selectedPkg.idr)})`;
+    pkgChip.hidden = false;
   };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
 
-  els.travelDate.min = new Date().toISOString().split("T")[0];
-  const yr = $("#currentYear");
-  if (yr) yr.textContent = String(new Date().getFullYear());
+  const applyPkg = (catObj, sumEn, sumId, usd, idr) => {
+    state.selectedPkg = {
+      catId: catObj.id,
+      catTitleEn: catObj.title.en,
+      catTitleId: catObj.title.id,
+      sumEn,
+      sumId,
+      usd,
+      idr
+    };
+    const desired = loc(catObj.title);
+    if ([...ev.options].some((o) => o.value === desired)) ev.value = desired;
+    renderPkgChip();
+    syncPreview();
+    toast(t("toast.pkgPicked"));
+    $("#kontak").scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => { if (!fn.value.trim()) fn.focus({ preventScroll: true }); }, 520);
+  };
 
+  const clearPkg = (silent) => {
+    state.selectedPkg = null;
+    renderPkgChip();
+    syncPreview();
+    if (!silent) toast(t("toast.pkgCleared"));
+  };
+  if (pkgClr) pkgClr.onclick = () => clearPkg(false);
+
+  // Gallery renderer
+  const drawGallery = (idx) => {
+    state.galIdx = idx;
+    const cat = DATA.galleryCats[idx];
+    const g = $("#grid");
+    g.replaceChildren();
+    const fl = cat.id === "all" ? DATA.works : DATA.works.filter((w) => w.catId === cat.id);
+    const btns = [];
+
+    if (!fl.length) {
+      g.append(el("p", { className: "empty", text: t("gallery.empty") }));
+      g.dataset.n = "0";
+      return;
+    }
+
+    fl.forEach((item, k) => {
+      const cue = el("span", { className: "exp-cue", "aria-hidden": "true" }, [ic("ic-expand", "ic-s")]);
+      const ph = el("div", { className: "ph" }, [mkImg(item.image, loc(item.title), k < 3), cue]);
+      const cap = el("div", { className: "item-cap" }, [el("b", { text: loc(item.title) }), el("small", { text: loc(item.sub) })]);
+      const b = el("button", { className: "item", type: "button", "aria-label": loc(item.title) }, [ph, cap]);
+      btns[k] = b;
+      b.onclick = () => {
+        lbList = fl;
+        lbBtns = btns;
+        openLb(k, b);
+      };
+      b.addEventListener("pointerenter", () => warm(item.image), { once: true });
+      g.append(b);
+    });
+
+    // Keep All view crisp at 6 initially with smooth toggle for remaining works
+    const extra = cat.id === "all" ? [...g.querySelectorAll(":scope>.item")].slice(6) : [];
+    if (extra.length) {
+      extra.forEach((x) => (x.hidden = true));
+      const m = el("button", { type: "button", className: "btn ghost more-ph", text: t("gallery.showMore") });
+      m.onclick = () => {
+        const open = extra[0].hidden;
+        const y = m.getBoundingClientRect().top;
+        extra.forEach((x) => (x.hidden = !open));
+        m.textContent = open ? t("gallery.showLess") : t("gallery.showMore");
+        m.classList.toggle("quiet", open);
+        m.classList.toggle("ghost", !open);
+        if (!open) scrollBy({ top: m.getBoundingClientRect().top - y, behavior: "instant" });
+      };
+      g.append(m);
+    }
+
+    g.dataset.n = String(Math.min(fl.length, 6));
+  };
+
+  // Pricing & Packages renderer (cards with radio rows, sub-tabs, and rate lists)
+  const renderCardsView = (catObj, cards, variantObj) => {
+    const g = el("div", { className: "cards dyn" });
+    cards.forEach((card) => {
+      const opts = card.options || [];
+      let picked = Math.max(0, opts.findIndex((o) => o.default));
+      const rowsBox = el("div", { className: "pc-rows", role: "radiogroup", "aria-label": loc(card.title) });
+      const rowBtns = [];
+      const ctaBtn = el("button", { type: "button", className: "btn ghost pc-go" });
+
+      const syncCard = () => {
+        rowBtns.forEach((rb, idx) => {
+          rb.classList.toggle("sel", idx === picked);
+          rb.setAttribute("aria-checked", String(idx === picked));
+        });
+        const opt = opts[picked];
+        const pTxt = fmtPrice(opt.usd, opt.idr);
+        ctaBtn.replaceChildren(el("span", { text: `${t("packages.choose")} ${loc(opt.label)} · ${pTxt}` }));
+      };
+
+      opts.forEach((opt, i) => {
+        const rb = el("button", { type: "button", role: "radio", className: "pr-opt", "aria-checked": String(i === picked) }, [
+          el("span", { className: "rad", "aria-hidden": "true" }),
+          ic(opt.icon || "ic-cam", "ic-opt"),
+          el("div", { className: "pr-k" }, [el("span", { text: loc(opt.label) })]),
+          el("b", { text: fmtPrice(opt.usd, opt.idr) })
+        ]);
+        rb.onclick = () => { picked = i; syncCard(); };
+        rowBtns.push(rb);
+        rowsBox.append(rb);
+      });
+
+      ctaBtn.onclick = () => {
+        const opt = opts[picked];
+        const prefEn = variantObj ? variantObj.name.en + " · " : "";
+        const prefId = variantObj ? variantObj.name.id + " · " : "";
+        applyPkg(catObj, `${prefEn}${card.title.en} · ${opt.label.en}`, `${prefId}${card.title.id} · ${opt.label.id}`, opt.usd, opt.idr);
+      };
+      syncCard();
+
+      const top = el("div", { className: "pc-top" }, [
+        card.meta ? el("span", { className: "pc-meta", text: loc(card.meta) }) : null,
+        el("h4", { text: loc(card.title) }),
+        card.desc ? el("p", { className: "pc-desc", text: loc(card.desc) }) : null
+      ]);
+      g.append(el("div", { className: "pc" }, [top, rowsBox, ctaBtn]));
+    });
+    g.dataset.n = String(cards.length === 4 ? 2 : Math.min(cards.length, 3));
+    return g;
+  };
+
+  const renderListView = (catObj, rows, variantObj) => {
+    const wrap = el("div");
+    if (variantObj && variantObj.sub) wrap.append(el("p", { className: "pn-sub", text: loc(variantObj.sub) }));
+    const l = el("div", { className: "ls" });
+    rows.forEach((r) => {
+      const pTxt = fmtPrice(r.usd, r.idr);
+      const b = el("button", { type: "button", className: "btn sm ghost", text: t("packages.chooseShort") });
+      b.onclick = () => {
+        const prefEn = variantObj ? variantObj.name.en + " · " : "";
+        const prefId = variantObj ? variantObj.name.id + " · " : "";
+        applyPkg(catObj, `${prefEn}${r.title.en}`, `${prefId}${r.title.id}`, r.usd, r.idr);
+      };
+      const main = el("div", { className: "li-main" }, [
+        el("span", { text: loc(r.title) }),
+        r.sub ? el("small", { text: loc(r.sub) }) : null
+      ]);
+      l.append(el("div", { className: "li" }, [main, el("b", { text: pTxt }), b]));
+    });
+    wrap.append(l);
+    return wrap;
+  };
+
+  const showPkgCat = (n) => {
+    state.pkgIdx = n;
+    const c = DATA.packages[n];
+    const pb = $("#pb");
+    if (!evTouched && !state.selectedPkg && c) {
+      ev.value = loc(c.title);
+      syncPreview();
+    }
+    pb.replaceChildren(c.subtitle ? el("p", { className: "pn-sub", text: loc(c.subtitle) }) : null);
+
+    if (c.mode === "cards") {
+      pb.append(renderCardsView(c, c.cards, null));
+    } else if (c.mode === "list") {
+      pb.append(renderListView(c, c.rows, null));
+    } else if (c.mode === "subtabs" || c.mode === "subtabs-list") {
+      const sg = el("div", { className: "seg sg" });
+      const box = el("div", { className: "sw" });
+      pb.append(sg, box);
+      const savedSub = state.subIdx[c.id] || 0;
+      const drawSub = (k) => {
+        state.subIdx[c.id] = k;
+        const v = c.variants[k];
+        const node = c.mode === "subtabs" ? renderCardsView(c, v.cards, v) : renderListView(c, v.rows, v);
+        box.replaceChildren(node);
+      };
+      seg(
+        sg,
+        c.variants.map((v) => loc(v.name)),
+        (k, init) => (init ? drawSub(k) : swap(box, () => drawSub(k))),
+        savedSub
+      );
+    }
+
+    if (c.note) pb.append(el("p", { className: "cn", text: loc(c.note) }));
+  };
+
+  // Contact ledger & footer links
+  const renderContactsAndFooter = () => {
+    const cgl = $("#cgl");
+    if (cgl) {
+      cgl.replaceChildren();
+      const addRow = (k, nodes) => cgl.append(el("div", { className: "cg-row" }, [el("dt", { text: k }), el("dd", {}, nodes)]));
+      if (num) {
+        const cpBtn = el("button", { type: "button", className: "cp-btn", "aria-label": "Copy WhatsApp number", title: "Copy number" }, [ic("ic-copy", "ic-s")]);
+        cpBtn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText("+" + num);
+            cpBtn.replaceChildren(ic("ic-check", "ic-s"));
+            cpBtn.classList.add("done");
+            toast(t("toast.copiedWa"));
+            setTimeout(() => {
+              cpBtn.replaceChildren(ic("ic-copy", "ic-s"));
+              cpBtn.classList.remove("done");
+            }, 1800);
+          } catch {
+            toast(t("toast.copyErr"), "err");
+          }
+        };
+        addRow("WhatsApp", [el("a", { href: wa(t("hero.waGreeting")), target: "_blank", rel: "noopener noreferrer", text: fmtPhone(num) }), cpBtn]);
+      }
+      if (S.instagram) addRow("Instagram", [el("a", { href: S.instagram, target: "_blank", rel: "noopener noreferrer", text: igHandle(S.instagram) })]);
+      if (S.email) addRow("Email", [el("a", { href: "mailto:" + S.email, text: S.email })]);
+      addRow(t("booking.hours"), [document.createTextNode(loc(S.hours))]);
+      addRow(t("booking.location"), [document.createTextNode(S.locationFull)]);
+    }
+
+    const fts = $("#fts");
+    if (fts) {
+      fts.replaceChildren();
+      if (num) fts.append(el("a", { href: wa(t("hero.waGreeting")), target: "_blank", rel: "noopener noreferrer", text: "WhatsApp" }));
+      if (S.instagram) fts.append(el("a", { href: S.instagram, target: "_blank", rel: "noopener noreferrer", text: "Instagram" }));
+      if (S.email) fts.append(el("a", { href: "mailto:" + S.email, text: "Email" }));
+    }
+
+    $("#ft").textContent = `© ${new Date().getFullYear()} ${S.brand} · Explore Bali. Capture Memories.`;
+    $("#hwa").href = wa(t("hero.waGreeting"));
+    $("#ig").href = S.instagram;
+  };
+
+  // Sync static i18n, dropdown options, hero tags, and dynamic views
+  const renderAll = () => {
+    document.documentElement.lang = state.lang;
+    $$("[data-i18n]").forEach((node) => {
+      const val = t(node.dataset.i18n);
+      if (typeof val === "string") node.textContent = val;
+    });
+
+    $("#langBtn").textContent = state.lang.toUpperCase();
+    $("#currBtn").textContent = state.curr;
+
+    const tagBox = $("#tag");
+    tagBox.replaceChildren(...t("hero.tags").map((txt) => el("span", { text: txt })));
+
+    fn.placeholder = t("booking.namePh");
+    locInp.placeholder = t("booking.areaPh");
+    fm.placeholder = t("booking.notesPh");
+
+    // Populate Service select preserving current index
+    const prevEvIdx = Math.max(0, ev.selectedIndex);
+    ev.replaceChildren(
+      ...DATA.packages.map((c) => el("option", { value: loc(c.title), text: loc(c.title) })),
+      el("option", { value: t("booking.other"), text: t("booking.other") })
+    );
+    ev.selectedIndex = Math.min(prevEvIdx, ev.options.length - 1);
+
+    // Populate Travelers select preserving current index
+    const prevPxIdx = px.selectedIndex >= 0 ? px.selectedIndex : 1;
+    px.replaceChildren(...t("guestsList").map((g) => el("option", { value: g, text: g })));
+    px.selectedIndex = Math.min(prevPxIdx, px.options.length - 1);
+
+    // Sync Hero slide caption text
+    if (heroTitleEl && featured[heroIdx]) {
+      heroTitleEl.textContent = loc(featured[heroIdx].title);
+      heroCatEl.textContent = loc(featured[heroIdx].cat);
+    }
+
+    // Re-render segmented filters & pricing
+    seg(
+      $("#flt"),
+      DATA.galleryCats.map((c) => loc(c.label)),
+      (i, init) => (init ? drawGallery(i) : swap($("#grid"), () => drawGallery(i))),
+      state.galIdx
+    );
+
+    seg(
+      $("#hp"),
+      DATA.packages.map((c) => loc(c.title)),
+      (i, init) => (init ? showPkgCat(i) : swap($("#pb"), () => showPkgCat(i))),
+      state.pkgIdx
+    );
+
+    renderContactsAndFooter();
+    renderPkgChip();
+    syncDate();
+    syncThemeLabel();
+    syncPreview();
+  };
+
+  // Language & Currency Switchers
+  $("#langBtn").onclick = () => {
+    state.lang = state.lang === "en" ? "id" : "en";
+    try { localStorage.setItem("be_lang", state.lang); } catch {}
+    renderAll();
+  };
+
+  $("#currBtn").onclick = () => {
+    state.curr = state.curr === "USD" ? "IDR" : "USD";
+    try { localStorage.setItem("be_curr", state.curr); } catch {}
+    renderAll();
+  };
+
+  // 1-Frame Synced Theme Toggle (exact Deo Visual implementation)
+  const root = document.documentElement;
+  const tbtn = $("#tt");
+  const syncThemeLabel = () => {
+    const light = root.dataset.theme === "light";
+    if (tbtn) {
+      const lab = light ? t("theme.toDark") : t("theme.toLight");
+      tbtn.setAttribute("aria-label", lab);
+      tbtn.title = lab;
+    }
+  };
+  let txRaf = 0, txRaf2 = 0;
+  const setTheme = (mode, save, pop) => {
+    if (root.dataset.theme === mode) return;
+    cancelAnimationFrame(txRaf);
+    cancelAnimationFrame(txRaf2);
+    root.classList.add("no-tx");
+    root.dataset.theme = mode;
+    if (save) { try { localStorage.setItem("be_theme", mode); } catch {} }
+    syncThemeLabel();
+    SEGS.forEach((s) => { if (s.box.isConnected) s.fn(); });
+    void root.offsetWidth;
+    if (pop && tbtn) {
+      tbtn.classList.remove("pop");
+      void tbtn.offsetWidth;
+      tbtn.classList.add("pop");
+    }
+    txRaf = requestAnimationFrame(() => {
+      txRaf2 = requestAnimationFrame(() => {
+        txRaf = txRaf2 = 0;
+        root.classList.remove("no-tx");
+      });
+    });
+  };
+  if (tbtn) tbtn.onclick = () => setTheme(root.dataset.theme === "light" ? "dark" : "light", true, true);
+
+  // Date field & Form interactions
+  const t0 = new Date();
+  const syncDate = () => {
+    const has = !!dt.value;
+    dw.classList.toggle("has", has);
+    dh.textContent = has ? fmtDate(dt.value) : t("booking.dateOpt");
+    if (dcl) dcl.hidden = !has;
+    syncPreview();
+  };
+  dt.onchange = syncDate;
+  dt.oninput = syncDate;
+  dt.min = `${t0.getFullYear()}-${String(t0.getMonth() + 1).padStart(2, "0")}-${String(t0.getDate()).padStart(2, "0")}`;
+  if (dw) dw.addEventListener("click", (e) => { if (e.target.closest(".dcl")) return; try { if (dt.showPicker) dt.showPicker(); } catch {} });
+  if (dcl) dcl.onclick = (e) => { e.preventDefault(); e.stopPropagation(); dt.value = ""; syncDate(); };
+
+  ev.addEventListener("change", () => {
+    evTouched = true;
+    if (state.selectedPkg && ev.value !== loc({ en: state.selectedPkg.catTitleEn, id: state.selectedPkg.catTitleId })) clearPkg(true);
+    syncPreview();
+  });
+  px.addEventListener("change", syncPreview);
+  locInp.addEventListener("input", syncPreview);
+  fn.addEventListener("input", () => {
+    const v = fn.value.trim();
+    if (v.length >= 2) { setErr(fn, ""); fn.classList.add("ok"); }
+    else fn.classList.remove("ok");
+    syncPreview();
+  });
+  fm.addEventListener("input", syncPreview);
+
+  $("#f").onsubmit = (e) => {
+    e.preventDefault();
+    const v = fn.value.trim();
+    if (!v) { setErr(fn, t("err.nameEmpty")); fn.focus(); return; }
+    if (v.length < 2) { setErr(fn, t("err.nameShort")); fn.focus(); return; }
+    setErr(fn, "");
+    const sb = $("#sb");
+    const st = sb.querySelector("span");
+    window.open(wa(buildWaMsg()), "_blank", "noopener,noreferrer");
+    st.textContent = t("booking.opening");
+    toast(t("toast.waReady"));
+    setTimeout(() => (st.textContent = t("booking.submit")), 2400);
+  };
+
+  // Auto-grow textarea with character counter
+  const grow = (ta) => {
+    if (!ta.getClientRects().length) return;
+    ta.style.height = "auto";
+    ta.style.height = ta.scrollHeight + ta.offsetHeight - ta.clientHeight + "px";
+  };
+  const max = +fm.maxLength;
+  const cc = el("small", { className: "cc" }, [el("span"), el("span", { className: "cn2" })]);
+  const cnt = cc.lastChild;
+  const updCc = () => {
+    const l = fm.value.length;
+    cnt.textContent = `${l}/${max}`;
+    cc.classList.toggle("near", l >= max * 0.9 && l < max);
+    cc.classList.toggle("full", l >= max);
+    grow(fm);
+  };
+  fm.addEventListener("input", updCc);
+  fm.after(cc);
+  updCc();
+
+  // Header sticky shadow & Desktop Scroll-Spy
+  const hd = $("#hd");
+  let tk = 0;
+  const onScr = () => { tk = 0; hd.classList.toggle("s", scrollY > 12); };
+  addEventListener("scroll", () => { if (!tk) { tk = 1; requestAnimationFrame(onScr); } }, { passive: true });
+  onScr();
+
+  const navLinks = $$("#nv a");
+  const secIds = ["galeri", "harga", "kontak"];
+  let curId = null, lockSpy = 0, spyRaf = 0, prefId = null;
+  const setSpy = (id) => {
+    if (id === curId) return;
+    curId = id;
+    navLinks.forEach((l) => {
+      if (id && l.hash === "#" + id) l.setAttribute("aria-current", "true");
+      else l.removeAttribute("aria-current");
+    });
+  };
+  const runSpy = () => {
+    spyRaf = 0;
+    if (lockSpy) return;
+    if (prefId) {
+      const s = $("#" + prefId);
+      const top = s ? s.getBoundingClientRect().top : -999;
+      if (top > -40 && top < innerHeight * 0.6) { setSpy(prefId); return; }
+      prefId = null;
+    }
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) { setSpy("kontak"); return; }
+    const y = scrollY + Math.max(0, hd.getBoundingClientRect().bottom) + 48;
+    let found = null;
+    secIds.forEach((id) => {
+      const s = $("#" + id);
+      if (s && s.offsetParent !== null && s.getBoundingClientRect().top + scrollY <= y) found = id;
+    });
+    setSpy(found);
+  };
+  const scheduleSpy = () => { if (!spyRaf) spyRaf = requestAnimationFrame(runSpy); };
+  const unlockSpy = () => { if (lockSpy) { lockSpy = 0; scheduleSpy(); } };
+  navLinks.forEach((l) =>
+    l.addEventListener("click", () => {
+      const id = l.hash.slice(1);
+      setSpy(id);
+      prefId = id;
+      lockSpy = 1;
+      setTimeout(unlockSpy, 1200);
+    })
+  );
+  ["wheel", "touchstart", "keydown"].forEach((evName) => addEventListener(evName, () => { lockSpy = 0; prefId = null; }, { passive: true }));
+  addEventListener("scroll", scheduleSpy, { passive: true });
+  addEventListener("resize", scheduleSpy);
+
+  // Initial render
   renderAll();
+  reveal($$("#galeri .item"), true);
+  reveal($$("#pb .pc"), true);
+  reveal([$("#kontak .cg-info"), $("#f")], true);
+  scheduleSpy();
 })();
